@@ -446,6 +446,8 @@ async function reconcile(
       .eq("id", local.id)
     if (error) throw new Error(error.message)
     if (staffChanged) await setAssignments(local.id, staffIds)
+    // Later steps of this run (imports, clash checks) must see the booking as it now is.
+    Object.assign(local, { start_time: next.start, end_time: next.end, staffIds })
     return staffIds
   }
 
@@ -473,6 +475,27 @@ async function reconcile(
   }
 
   // ---- 1. linked pairs -----------------------------------------------------
+
+  /**
+   * Another active booking of the same client, at the same time and place, on
+   * a column the reduced booking no longer has: the platform's way of giving
+   * one person of a duo another masseuse. A booking without a client counts,
+   * as the platform often leaves the split-off part without one. Our own
+   * bookings never count: a duo and a solo booked together on the site are a group.
+   */
+  const splitTwinOf = (booking: ExternalBooking, keptColumns: string[]) => {
+    const phones = new Set(phoneVariants(booking.customer?.phone))
+    const name = (booking.customer?.name || "").trim().toLowerCase()
+    return [...external.values()].find((other) => {
+      if (other.externalId === booking.externalId || other.isOurs || other.status !== "active" || other.venueId !== booking.venueId) return false
+      if (Date.parse(other.start) !== Date.parse(booking.start)) return false
+      if (!mappedOnly(other.staff).some((id) => !keptColumns.includes(id))) return false
+      if (!other.customer || !booking.customer) return true
+      const otherPhones = phoneVariants(other.customer.phone)
+      if (phones.size && otherPhones.length) return otherPhones.some((p) => phones.has(p))
+      return Boolean(name) && other.customer.name.trim().toLowerCase() === name
+    })
+  }
 
   for (const link of links) {
     const local = locals.get(link.appointment_id)
@@ -562,20 +585,30 @@ async function reconcile(
 
     if (pull) {
       // Only a booking the site pushed keeps its team: a platform's own booking is theirs to staff.
-      const keepTeam = link.origin === "pushed"
+      // Two exceptions where the platform's smaller team is meant and is followed:
+      // - the salon split the duo there, moving the other person to a booking of
+      //   its own at the same time (seen at Sawan and Nuad on 28/11);
+      // - the platform undid the restore made on an earlier run.
+      const dropped = snapshot.staff.filter((id) => !theirs.staff.includes(id))
+      const split = theirs.status === "active" && dropped.length > 0 && remote ? splitTwinOf(remote, theirs.staff) : undefined
+      const undone = Boolean(snapshot.restored && [...snapshot.restored].sort().join() === [...theirs.staff].sort().join())
+      if (link.origin === "pushed" && undone && dropped.length > 0) {
+        report.warnings.push(`${detail} — ${label} a de nouveau retiré une masseuse de ce duo : la modification est suivie, vérifiez le planning`)
+      }
+      const keepTeam = link.origin === "pushed" && !split && !undone
       let team = keepTeam ? keptTeam(local.staffIds, toLocalStaff(snapshot.staff), toLocalStaff(theirs.staff)) : toLocalStaff(theirs.staff)
       const ok = theirs.status === "cancelled"
         ? await attempt("cancel_local", `${detail} (annulé sur ${label})`, async () => {
             const { error } = await supabase.from("appointments").update({ status: "cancelled" }).eq("id", local.id)
             if (error) throw new Error(error.message)
           })
-        : await attempt("update_local", `${detail} (modifié sur ${label})`, async () => { team = await applyToLocal(local, theirs, snapshot.staff, keepTeam) })
+        : await attempt("update_local", `${detail} (modifié sur ${label}${split ? " : duo séparé en deux rendez-vous" : ""})`, async () => { team = await applyToLocal(local, theirs, snapshot.staff, keepTeam) })
       if (ok) await updateLink(link.id, { snapshot: theirs, external_ref: ref })
       // The platform dropped a masseuse the booking kept: put her column back
       // there at once, so the platform stops offering her slot.
       const keptColumns = team.map((id) => mapping.staffToExternal.get(id)).filter((id): id is string => Boolean(id)).sort()
       if (ok && keepTeam && theirs.status === "active" && keptColumns.length > theirs.staff.length) {
-        const restored: BookingState = { ...theirs, staff: keptColumns }
+        const restored: BookingState = { ...theirs, staff: keptColumns, restored: [...theirs.staff].sort() }
         const otherColumns = (remote?.staff || []).filter((id) => !mapping.externalToStaff.has(id))
         let nextRef = ref
         const where = describe(theirs.start, local.salon_id, keptColumns, localServiceName(local), local.client ? `${local.client.first_name} ${local.client.last_name}` : null)

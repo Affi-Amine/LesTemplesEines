@@ -21,6 +21,12 @@ export interface BookingState {
    * card and the latter is never undone.
    */
   prestation?: { ids: string[]; price: number; names: string }
+  /**
+   * The columns the platform had reduced a site duo to when the engine last
+   * put the missing masseuse back. Seeing them again means the platform
+   * undid that restore: the engine then follows it instead of looping.
+   */
+  restored?: string[]
 }
 
 export interface ExternalCustomer {

@@ -581,6 +581,38 @@ async function main() {
   assert.deepEqual(report.platforms.planity.warnings, [])
   console.log("PASS: a site duo moved on Planity keeps both masseuses on both sides")
 
+  // Planity undoes the restore: the engine follows it once, warns, and stops
+  // instead of rewriting the booking every few minutes (Sawan, 28/11).
+  planity.outside.move(pushedDuo.externalId, at(6, 12), "p-bea")
+  report = await sync()
+  assert.deepEqual([...staffOf(duo)], [BEA], "the platform's repeated change is followed")
+  assert.ok(!report.platforms.planity.actions.some((a) => /remises sur Planity/.test(a.detail)), "no second restore")
+  assert.ok(report.platforms.planity.warnings.some((w) => /a de nouveau retiré une masseuse/.test(w)))
+  assert.deepEqual(planity.outside.find(at(6, 12)).staff, ["p-bea"])
+  report = await sync()
+  assert.deepEqual(counts(report, "planity"), {}, "no loop")
+  console.log("PASS: a restore the platform undoes is not repeated")
+
+  // The salon splits a site duo on Planity: one person stays on the booking,
+  // the other gets a booking of her own at the same time (Sawan, Nuad 28/11).
+  // That is a reassignment, followed as is, with nothing put back.
+  fresh()
+  const splitDuo = bookOnSite(at(5, 14), ALICE, { first_name: "Marc", last_name: "Split", phone: "0633333333", email: null })
+  tables.appointment_assignments.push({ appointment_id: splitDuo.id, staff_id: BEA })
+  await sync()
+  const pushedSplit = planity.outside.find(at(5, 14))
+  planity.outside.move(pushedSplit.externalId, at(5, 14), "p-alice")
+  planity.outside.book(at(5, 14), "p-bea", { name: "Marc Split", phone: "+33633333333", email: null })
+  report = await sync()
+  assert.deepEqual([...staffOf(splitDuo)], [ALICE], "the duo follows the split")
+  assert.equal(activeLocals().filter((a) => Date.parse(a.start_time) === Date.parse(at(5, 14))).length, 2, "the split-off part is imported")
+  assert.ok(!report.platforms.planity.actions.some((a) => /remises sur Planity/.test(a.detail)), "nothing forced back")
+  assert.ok(report.platforms.planity.actions.some((a) => /duo séparé en deux rendez-vous/.test(a.detail)))
+  assert.deepEqual(pushedSplit.staff, ["p-alice"])
+  report = await sync()
+  assert.deepEqual(counts(report, "planity"), {}, "settled")
+  console.log("PASS: a site duo split in two on Planity is followed, not undone")
+
   // A duo booked on Planity itself stays Planity's to staff: reduced there, it is reduced here.
   fresh()
   const nativeDuo = planity.outside.book(at(7, 12), "p-alice", { name: "Nadia Duo", phone: "+33622222222", email: null })

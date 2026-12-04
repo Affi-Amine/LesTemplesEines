@@ -14,7 +14,7 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { useServices } from "@/lib/hooks/use-services"
 import { fetchAPI } from "@/lib/api/client"
-import { formatGiftCardCode } from "@/lib/gift-cards"
+import { formatGiftCardCode, isGiftCardEligible } from "@/lib/gift-cards"
 import { getPaymentMethodLabel } from "@/lib/payments"
 import { Ban, CalendarDays, CheckCircle2, Clock3, Download, Eye, Gift, Mail, Plus, Search } from "lucide-react"
 import { toast } from "sonner"
@@ -390,7 +390,7 @@ export default function AdminGiftCardsPage() {
                 onChange={(event) => updateSaleForm("service_id", event.target.value)}
               >
                 <option value="">Choisir une prestation</option>
-                {services?.map((service) => (
+                {services?.filter(isGiftCardEligible).map((service) => (
                   <option key={service.id} value={service.id}>
                     {service.name} - {(service.price_cents / 100).toFixed(2)} EUR
                   </option>

@@ -1,6 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin"
 import { requireStaffAuth } from "@/lib/auth/api-auth"
-import { generateGiftCardCode } from "@/lib/gift-cards"
+import { generateGiftCardCode, GIFT_CARD_INELIGIBLE_MESSAGE, isGiftCardEligible } from "@/lib/gift-cards"
 import { sendGiftCardEmails } from "@/lib/email/gift-cards"
 import { sendCounterSaleAdminEmail } from "@/lib/email/sale-notifications"
 import { loadGiftCardDesign } from "@/lib/gift-card-design-store"
@@ -99,12 +99,18 @@ export async function POST(request: NextRequest) {
 
     const { data: service, error: serviceError } = await supabase
       .from("services")
-      .select("id, name, price_cents, is_active")
+      .select("id, name, price_cents, is_active, category")
       .eq("id", payload.service_id)
       .single()
 
     if (serviceError || !service || service.is_active === false) {
       return NextResponse.json({ error: "Service introuvable ou inactif" }, { status: 404 })
+    }
+
+    // Same rule as the online gift page: a limited-time offer sold at the till
+    // would be redeemed after the offer ends, at a price the salons no longer practise.
+    if (!isGiftCardEligible(service)) {
+      return NextResponse.json({ error: GIFT_CARD_INELIGIBLE_MESSAGE }, { status: 400 })
     }
 
     const now = new Date().toISOString()

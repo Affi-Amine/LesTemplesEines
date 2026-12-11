@@ -1,4 +1,6 @@
+import { randomUUID } from "crypto"
 import { curlRequest } from "@/lib/net/curl"
+import { smsCenterFor } from "@/lib/sms/centers"
 // sms.ts
 const SMS_API_URL = process.env.SMS_API_URL
 const SMS_API_KEY = process.env.SMS_API_KEY
@@ -16,6 +18,8 @@ export const isSmsEnabled = Boolean(
 type SendSmsParams = {
   to: string
   message: string
+  /** The appointment's salon: its own phone sends the SMS (see lib/sms/centers.ts). */
+  salonId?: string | null
 }
 
 function normalizePhoneNumber(raw: string): string {
@@ -44,7 +48,7 @@ async function fetchJson(url: string, body: any, headers: Record<string, string>
     })
     const text = await res.text().catch(() => "")
     console.log("[sms] fetch status", { status: res.status })
-    if (!res.ok) throw new Error(`HTTP ${res.status} ${text}`)
+    if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status} ${text}`), { status: res.status })
     try {
       return JSON.parse(text || "{}")
     } catch {
@@ -66,7 +70,7 @@ async function postWithRetry(url: string, body: any, headers: Record<string, str
       }
       const { status, bodyText } = await curlRequest(url, { method: "POST", headers: { accept: "application/json", "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) }, SMS_TIMEOUT_MS)
       console.log("[sms] curl status", { status })
-      if (status < 200 || status >= 300) throw new Error(`HTTP ${status} ${bodyText || ""}`)
+      if (status < 200 || status >= 300) throw Object.assign(new Error(`HTTP ${status} ${bodyText || ""}`), { status })
       try {
         const parsed = JSON.parse(bodyText || "{}")
         console.log("[sms] attempt ok", { attempt })
@@ -77,7 +81,11 @@ async function postWithRetry(url: string, body: any, headers: Record<string, str
       }
     } catch (err) {
       lastErr = err
-      const isLast = attempt === SMS_RETRIES
+      // A 4xx (bad number, unknown centre, client replied STOP) gives the same
+      // answer every time; only network errors and 5xx are worth another try,
+      // and each retry of a request that did reach the gateway risks a duplicate.
+      const status = (err as any)?.status
+      const isLast = attempt === SMS_RETRIES || (status >= 400 && status < 500)
       console.warn("[sms] attempt failed", { attempt, error: (err as any)?.message || String(err) })
       if (isLast) break
       await new Promise((r) => setTimeout(r, SMS_BACKOFF_MS * attempt))
@@ -86,7 +94,7 @@ async function postWithRetry(url: string, body: any, headers: Record<string, str
   throw lastErr
 }
 
-export async function sendSms({ to, message }: SendSmsParams) {
+export async function sendSms({ to, message, salonId }: SendSmsParams) {
   if (!isSmsEnabled) {
     console.warn("[sms] SMS disabled — missing SMS_API_URL or SMS_API_KEY")
     return { skipped: true }
@@ -98,16 +106,23 @@ export async function sendSms({ to, message }: SendSmsParams) {
     return { skipped: true, reason: "invalid_phone" }
   }
 
+  // The SMS gateway needs the centre (which salon phone sends it). One key per
+  // SMS, the same on every retry: if a timed-out attempt had in fact been queued,
+  // the gateway returns that SMS instead of queuing a second one.
+  const center = smsCenterFor(salonId)
+  const idempotencyKey = randomUUID()
+  const body = { to: normalizedTo, message, ...(center ? { center } : {}), idempotency_key: idempotencyKey }
+
   try {
     let lastErr: any = null
     // Try primary provider first (if configured)
     if (SMS_API_URL && SMS_API_KEY) {
       try {
-        console.log("[sms] provider primary", { url: SMS_API_URL, to: normalizedTo })
+        console.log("[sms] provider primary", { url: SMS_API_URL, to: normalizedTo, center })
         const data = await postWithRetry(
           SMS_API_URL as string,
-          { to: normalizedTo, message },
-          { "x-api-key": SMS_API_KEY as string },
+          body,
+          { "x-api-key": SMS_API_KEY as string, "Idempotency-Key": idempotencyKey },
         )
         console.log("[sms] SMS queued via primary:", data)
         return data
@@ -123,7 +138,7 @@ export async function sendSms({ to, message }: SendSmsParams) {
         console.log("[sms] provider fallback", { url: SMS_FALLBACK_URL, to: normalizedTo })
         const data = await postWithRetry(
           SMS_FALLBACK_URL as string,
-          { to: normalizedTo, message },
+          { to: normalizedTo, message, ...(center ? { center } : {}) },
           { "x-api-key": SMS_FALLBACK_API_KEY as string },
         )
         console.log("[sms] SMS queued via fallback:", data)

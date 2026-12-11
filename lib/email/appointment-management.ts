@@ -21,7 +21,7 @@ export async function sendManagementLinkToClient(appointment: any) {
   const deliveries: Promise<unknown>[] = []
   if (canEmail) deliveries.push(sendEmail({ to: appointment.client.email, subject: "Gérez votre rendez-vous",
     html: `<div style="font-family:Arial,sans-serif;color:#172a24;line-height:1.6"><h2>Votre rendez-vous chez ${html(appointment.salon?.name || "Les Temples")}</h2><p>${html(appointmentWhen(appointment.start_time))}</p><p>${html(appointment.service?.name)}</p><p><a href="${html(url)}" style="display:inline-block;background:#dfeafb;color:#223f67;padding:12px 18px;border-radius:8px;font-weight:bold">Gérer mon rendez-vous</a></p><p>${html(MANAGEMENT_RULE)}</p><p>Le jour même, contactez directement le salon.</p><p>${html(refundPolicy)}</p><p>Ce lien est personnel : ne le partagez pas.</p></div>` }))
-  if (canSms) deliveries.push(sendSms({ to: appointment.client.phone,
+  if (canSms) deliveries.push(sendSms({ to: appointment.client.phone, salonId: appointment.salon_id,
     message: `Votre RDV chez ${appointment.salon?.name || "Les Temples"} : ${appointmentWhen(appointment.start_time)}. Gérer : ${url} Modification/annulation jusqu'à la veille uniquement.` }))
   const results = await Promise.allSettled(deliveries)
   if (results.every(result => result.status === "rejected" || (result.value as any)?.skipped)) throw new Error("L’envoi du lien a échoué. Réessayez.")
@@ -39,7 +39,7 @@ export async function sendAppointmentClientChangedNotifications(appointment: any
   try { url = await issueManagementLink(appointment) } catch { /* The already-confirmed change must not be undone by a delivery failure. */ }
   if (isEmailEnabled && appointment.client?.email) tasks.push(sendEmail({ to: appointment.client.email, subject: heading,
     html: `<div style="font-family:Arial,sans-serif;color:#172a24;line-height:1.6"><h2>${html(heading)}</h2><p>${html(text)}</p><p>${html(appointment.service?.name)}</p><p>${html(appointment.salon?.name)}</p>${url ? `<p><a href="${html(url)}">Gérer mon rendez-vous</a></p>` : ""}<p>${html(paymentText)}</p></div>` }))
-  if (isSmsEnabled && appointment.client?.phone) tasks.push(sendSms({ to: appointment.client.phone,
+  if (isSmsEnabled && appointment.client?.phone) tasks.push(sendSms({ to: appointment.client.phone, salonId: appointment.salon_id,
     message: `${text} ${url ? `Gestion : ${url} ` : ""}${paymentText}` }))
   const adminEmails = [...new Set(["reservations@les-temples.com", ...(process.env.NOTIFICATIONS_ADMIN_EMAIL || "").split(",")].map(value => value.trim()).filter(Boolean))]
   if (isEmailEnabled) tasks.push(sendEmail({ to: adminEmails, subject: `${heading} par le client – ${appointment.salon?.name || "Salon"}`,

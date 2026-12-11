@@ -138,6 +138,7 @@ export async function sendAppointmentBookedEmails(
     outcomes.push(await attempt("sms", clientPhone, () => sendSms({
       to: clientPhone,
       message: smsMessage,
+      salonId: appointment?.salon_id ?? appointment?.salon?.id,
     })))
   } else if (!clientPhone) {
     console.log("[sms] No client phone present for appointment:", appointment?.id)

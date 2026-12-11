@@ -1,8 +1,13 @@
 export const runtime = "nodejs"
-import { NextResponse } from "next/server"
+import { type NextRequest, NextResponse } from "next/server"
+import { requireStaffAuth } from "@/lib/auth/api-auth"
 import { sendSms } from "@/lib/email/templates/sms"
 
-export async function POST(req: Request) {
+// Sends any text to any number from the salons' phones: admins only. Left open,
+// anyone who found the URL could send SMS in the salons' name.
+export async function POST(req: NextRequest) {
+  const auth = requireStaffAuth(req, ["admin"])
+  if ("response" in auth) return auth.response
   try {
     const body = await req.json().catch(() => ({}))
     const to = body?.to as string | undefined

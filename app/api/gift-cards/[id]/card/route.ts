@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin"
 import { requireStaffAuth } from "@/lib/auth/api-auth"
 import { giftCardFileName, renderGiftCardImage } from "@/lib/email/gift-card-attachment"
 import { loadGiftCardDesign } from "@/lib/gift-card-design-store"
+import { giftCardLabel } from "@/lib/gift-cards"
 import { NextRequest, NextResponse } from "next/server"
 
 interface RouteContext {
@@ -19,7 +20,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
     const supabase = createAdminClient()
     const { data: giftCard, error } = await supabase
       .from("gift_cards")
-      .select("id, code, buyer_name, buyer_email, recipient_name, personal_message, purchased_at, service:services(name)")
+      .select("*, service:services(name)")
       .eq("id", id)
       .maybeSingle()
     if (error) throw error
@@ -29,7 +30,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
       {
         buyerName: giftCard.buyer_name || giftCard.buyer_email,
         recipientName: giftCard.recipient_name,
-        serviceName: service?.name || "Prestation",
+        serviceName: giftCardLabel({ kind: giftCard.kind, amount_cents: giftCard.amount_cents, service }),
         personalMessage: giftCard.personal_message,
         code: giftCard.code,
         purchasedAt: giftCard.purchased_at,

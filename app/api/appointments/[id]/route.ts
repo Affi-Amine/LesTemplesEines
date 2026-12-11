@@ -9,6 +9,8 @@ import { type NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { presentAppointmentServices } from "@/lib/appointments/service-selection"
+import { giftCardBalancesReady } from "@/lib/gift-card-balance"
+import { normalizeGiftCardCode } from "@/lib/gift-cards"
 
 interface RouteContext {
   params: Promise<{ id: string }>
@@ -28,7 +30,9 @@ const UpdateAppointmentSchema = z.object({
   paid_at: z.string().nullable().optional(),
   payments: z.array(z.object({
     amount_cents: z.number(),
-    method: z.enum(["stripe", "gift_card", "pack", "on_site", "cash", "card", "check", "other", "treatwell", "loyalty"])
+    method: z.enum(["stripe", "gift_card", "pack", "on_site", "cash", "card", "check", "other", "treatwell", "loyalty"]),
+    /** Required with "gift_card": the card is debited in the same transaction as the payment. */
+    gift_card_code: z.string().trim().max(40).optional(),
   })).optional(),
   // New fields for modification
   service_id: z.string().uuid().optional(),
@@ -110,10 +114,19 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       if (!version || !Number.isFinite(Date.parse(version))) {
         return NextResponse.json({ error: "Actualisez le rendez-vous avant d’enregistrer son règlement." }, { status: 409 })
       }
+      // With the balance migration a gift card payment names its card, which the
+      // checkout debits atomically; before it, the former function takes no code.
+      const balancesReady = await giftCardBalancesReady(supabase)
+      if (balancesReady && payments.some(payment => payment.method === "gift_card" && normalizeGiftCardCode(payment.gift_card_code || "").length < 6)) {
+        return NextResponse.json({ error: "Saisissez le code de la carte cadeau pour un règlement par carte cadeau." }, { status: 400 })
+      }
+      const ledger = payments.map(payment => payment.method === "gift_card" && balancesReady
+        ? { method: payment.method, amount_cents: payment.amount_cents, gift_card_code: normalizeGiftCardCode(payment.gift_card_code || "") }
+        : { method: payment.method, amount_cents: payment.amount_cents })
       const { data, error } = await supabase.rpc("admin_checkout_appointment_atomic", {
         p_appointment_id: id,
         p_expected_updated_at: version,
-        p_payments: payments,
+        p_payments: ledger,
       })
       if (error) {
         const status = ["PT409", "40001", "23514", "23P01"].includes(error.code || "") ? 409

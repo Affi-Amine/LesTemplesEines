@@ -21,7 +21,10 @@ export const CHECKOUT_METHODS = [
   { value: "loyalty", label: "Points fidélité" },
 ] as const
 
-export interface CheckoutPaymentLine { method: string; amount: string }
+/** gift_card_code: the card paid with, required for a "Carte cadeau" line (debited from its balance). */
+export interface CheckoutPaymentLine { method: string; amount: string; gift_card_code?: string }
+
+const giftCode = (value?: string) => (value || "").toUpperCase().replace(/[^A-Z0-9]/g, "")
 const centsOrNull = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null
 
 /** The booking's quote wins over the current catalogue, including combined soins. */
@@ -79,6 +82,11 @@ export function buildCheckoutPayload(appointment: CheckoutAppointment, lines: re
     if (!CHECKOUT_METHODS.some(method => method.value === line.method)) throw new Error("Choisissez un moyen de paiement valide.")
     const amount = parseCheckoutCents(line.amount)
     if (amount === null) throw new Error("Saisissez un montant supérieur à 0 €, avec deux décimales au maximum, pour chaque paiement.")
+    if (line.method === "gift_card") {
+      const code = giftCode(line.gift_card_code)
+      if (code.length < 6) throw new Error("Saisissez le code de la carte cadeau.")
+      return { method: line.method, amount_cents: amount, gift_card_code: code }
+    }
     return { method: line.method, amount_cents: amount }
   })
   const total = payments.reduce((sum, payment) => sum + payment.amount_cents, 0)

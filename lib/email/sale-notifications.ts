@@ -95,7 +95,7 @@ export async function sendGiftAddonOrderAdminEmail(params: {
   const address = gift.shipping
     ? [gift.shipping.name, gift.shipping.line1, gift.shipping.line2, `${gift.shipping.postal_code} ${gift.shipping.city}`, gift.shipping.country, gift.shipping.phone]
         .filter(Boolean).map((line) => escapeHtml(String(line))).join("<br/>")
-    : "À remettre au salon (pas de livraison)"
+    : gift.pickupSalonName ? `Retrait gratuit au ${escapeHtml(gift.pickupSalonName)} (le salon est prévenu)` : "À remettre au salon (pas de livraison)"
   const answers = Object.entries(gift.extraAnswers || {}).filter(([, value]) => value)
     .map(([label, value]) => `<li><strong>${escapeHtml(label)} :</strong> ${escapeHtml(value)}</li>`).join("")
 
@@ -114,6 +114,47 @@ export async function sendGiftAddonOrderAdminEmail(params: {
           ${answers}
         </ul>
         <p><strong>Adresse :</strong><br/>${address}</p>
+        <p>Suivi : Administration › Cartes cadeaux › Cadeaux physiques.</p>
+      </div>
+    `,
+  })
+}
+
+/**
+ * A physical gift will be collected at a salon: that salon is told right away
+ * so the order is ready when the buyer or the recipient comes in.
+ */
+export async function sendGiftPickupSalonEmail(params: {
+  salonEmail: string
+  salonName: string
+  giftCardCode: string
+  giftLabel: string
+  buyerName: string
+  buyerEmail: string
+  recipientName?: string | null
+  gift: PhysicalGiftSummary
+}) {
+  if (!isEmailEnabled) {
+    console.log("[email] Disabled — skipping salon pickup email")
+    return
+  }
+  const answers = Object.entries(params.gift.extraAnswers || {}).filter(([, value]) => value)
+    .map(([label, value]) => `<li><strong>${escapeHtml(label)} :</strong> ${escapeHtml(value)}</li>`).join("")
+  await sendEmail({
+    to: params.salonEmail,
+    subject: `Commande à préparer pour un retrait au salon - ${params.gift.name}`,
+    html: `
+      <div style="font-family: Arial, sans-serif; line-height: 1.6; color: #111827;">
+        <h1 style="font-size: 22px; margin-bottom: 16px;">Une commande sera retirée dans votre salon</h1>
+        <p>Un client a choisi le <strong>${escapeHtml(params.salonName)}</strong> pour retirer son cadeau. Merci de le préparer.</p>
+        <ul style="padding-left: 20px;">
+          <li><strong>À préparer :</strong> ${escapeHtml(params.gift.name)}</li>
+          <li><strong>Carte cadeau :</strong> ${escapeHtml(params.giftCardCode)} (${escapeHtml(params.giftLabel)})</li>
+          <li><strong>Acheteur :</strong> ${escapeHtml(params.buyerName)} — ${escapeHtml(params.buyerEmail)}</li>
+          ${params.recipientName ? `<li><strong>Bénéficiaire :</strong> ${escapeHtml(params.recipientName)}</li>` : ""}
+          ${answers}
+        </ul>
+        <p>Déjà payé en ligne : rien à encaisser au retrait. Le client présentera son email de confirmation.</p>
         <p>Suivi : Administration › Cartes cadeaux › Cadeaux physiques.</p>
       </div>
     `,

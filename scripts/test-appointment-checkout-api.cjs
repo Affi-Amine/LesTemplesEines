@@ -34,6 +34,8 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync('app/api/appointments/[id]
   if(name==='@/lib/appointments/status')return {blocksAppointmentSchedule:()=>true,canRescheduleAppointmentStatus:()=>true}
   if(name==='@/lib/appointments/service-selection')return {presentAppointmentServices:value=>value}
   if(name==='@/lib/sync/trigger')return {syncAfterBookingChange(){},loadRemoteCopies:async()=>[],cancelRemoteCopiesAfterDelete(){}}
+  if(name==='@/lib/gift-card-balance')return {giftCardBalancesReady:async()=>state.giftCardBalancesReady===true}
+  if(name==='@/lib/gift-cards')return {normalizeGiftCardCode:value=>(value||'').toUpperCase().replace(/[^A-Z0-9]/g,'')}
   if(name==='next/server')return {NextResponse:{json:(data,init)=>({data,status:init?.status||200})}}
   return require(name)
 }})

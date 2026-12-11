@@ -57,24 +57,46 @@ export const AddonSelectionSchema = z.object({
   quantity: z.number().int().min(1).max(MAX_ADDON_QUANTITY).default(1),
   shipping: ShippingAddressSchema.optional(),
   extra_answers: z.record(z.string().trim().max(200)).default({}),
+  /** Delivered to an address, or collected free of charge at the salon the buyer picks. */
+  reception: z.enum(["shipping", "pickup"]).optional(),
+  pickup_salon_id: z.string().uuid().optional(),
 })
 
 export type AddonSelection = z.infer<typeof AddonSelectionSchema>
 
+export type GiftReception = "shipping" | "pickup"
+
 export interface PricedAddon {
   price_cents: number
   delivery_fee_cents: number
+  /** True when the extra can be shipped; false when it is only handed over at the salon. */
   requires_shipping: boolean
   extra_fields?: GiftCardAddonExtraField[] | null
+  /** How the buyer chose to receive it; shipping by default when the extra can be shipped. */
+  reception?: GiftReception | null
+}
+
+/** The reception the buyer chose, or the extra's only possible one. */
+export function addonReception(addon: Pick<PricedAddon, "requires_shipping" | "reception">): GiftReception {
+  if (!addon.requires_shipping) return "pickup"
+  return addon.reception || "shipping"
 }
 
 /**
  * Checks a selection against the addon it names: an address when the extra is
- * shipped, an answer to every required question. Throws a message for the buyer.
+ * shipped, a salon when it is collected, an answer to every required question.
+ * Throws a message for the buyer.
  */
 export function validateAddonSelection(addon: PricedAddon, selection: AddonSelection) {
-  if (addon.requires_shipping && !selection.shipping) {
+  if (selection.reception === "shipping" && !addon.requires_shipping) {
+    throw new Error("Ce cadeau se retire uniquement en salon.")
+  }
+  const reception = addonReception({ requires_shipping: addon.requires_shipping, reception: selection.reception })
+  if (reception === "shipping" && !selection.shipping) {
     throw new Error("Indiquez l'adresse de livraison du cadeau physique.")
+  }
+  if (reception === "pickup" && selection.reception === "pickup" && !selection.pickup_salon_id) {
+    throw new Error("Choisissez le salon où retirer le cadeau.")
   }
   for (const field of addon.extra_fields || []) {
     if (field.required && !(selection.extra_answers[field.label] || "").trim()) {
@@ -87,19 +109,20 @@ export function validateAddonSelection(addon: PricedAddon, selection: AddonSelec
 export function priceGiftCardOrder(servicePriceCents: number, addon?: PricedAddon | null, quantity = 1) {
   const service_cents = Math.max(0, Math.round(servicePriceCents))
   const addon_cents = addon ? Math.max(0, Math.round(addon.price_cents)) * Math.max(1, quantity) : 0
-  const delivery_cents = addon && addon.requires_shipping ? Math.max(0, Math.round(addon.delivery_fee_cents)) : 0
+  const delivery_cents = addon && addonReception(addon) === "shipping" ? Math.max(0, Math.round(addon.delivery_fee_cents)) : 0
   return { service_cents, addon_cents, delivery_cents, total_cents: service_cents + addon_cents + delivery_cents }
 }
 
 /** Stripe Checkout line items for a gift card, with the extra and its delivery as separate lines. */
 export function buildGiftCardLineItems(
-  service: { name: string; duration_minutes: number; price_cents: number },
+  /** The prestation offered, or for a free-amount card its label and amount. */
+  service: { name: string; duration_minutes?: number | null; price_cents: number },
   addon?: (PricedAddon & { name: string }) | null,
   quantity = 1
 ) {
   const priced = priceGiftCardOrder(service.price_cents, addon, quantity)
   const items: { quantity: number; price_data: { currency: "eur"; unit_amount: number; product_data: { name: string; description?: string } } }[] = [
-    { quantity: 1, price_data: { currency: "eur", unit_amount: priced.service_cents, product_data: { name: `Carte cadeau — ${service.name}`, description: `${service.duration_minutes} min` } } },
+    { quantity: 1, price_data: { currency: "eur", unit_amount: priced.service_cents, product_data: { name: `Carte cadeau — ${service.name}`, ...(service.duration_minutes ? { description: `${service.duration_minutes} min` } : {}) } } },
   ]
   if (addon) {
     items.push({ quantity: Math.max(1, quantity), price_data: { currency: "eur", unit_amount: Math.max(0, Math.round(addon.price_cents)), product_data: { name: `Cadeau physique — ${addon.name}` } } })

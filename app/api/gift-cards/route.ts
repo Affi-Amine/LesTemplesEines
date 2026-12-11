@@ -1,6 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin"
 import { requireStaffAuth } from "@/lib/auth/api-auth"
-import { generateGiftCardCode, GIFT_CARD_INELIGIBLE_MESSAGE, isGiftCardEligible } from "@/lib/gift-cards"
+import { generateGiftCardCode, GIFT_CARD_INELIGIBLE_MESSAGE, giftCardAmountError, giftCardLabel, isGiftCardEligible } from "@/lib/gift-cards"
+import { giftCardBalancesReady } from "@/lib/gift-card-balance"
 import { sendGiftCardEmails } from "@/lib/email/gift-cards"
 import { sendCounterSaleAdminEmail } from "@/lib/email/sale-notifications"
 import { loadGiftCardDesign } from "@/lib/gift-card-design-store"
@@ -8,7 +9,10 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 const CounterGiftCardSchema = z.object({
-  service_id: z.string().uuid(),
+  /** "service": a prestation; "amount": a free amount spent on any prestation (35 € minimum). */
+  kind: z.enum(["service", "amount"]).default("service"),
+  service_id: z.string().uuid().optional(),
+  amount_cents: z.number().int().optional(),
   buyer_name: z.string().trim().min(1),
   buyer_email: z.string().trim().email(),
   recipient_email: z.string().trim().email().optional().or(z.literal("")),
@@ -37,7 +41,13 @@ async function generateUniqueGiftCardCode(supabase: ReturnType<typeof createAdmi
 
 export async function GET(request: NextRequest) {
   try {
-    const search = request.nextUrl.searchParams.get("search")
+    // The list holds every code: whoever reads it could spend the cards. Staff only.
+    const auth = requireStaffAuth(request)
+    if ("response" in auth) {
+      return auth.response
+    }
+    // Commas and parentheses would change the PostgREST filter below.
+    const search = (request.nextUrl.searchParams.get("search") || "").replace(/[,()*%\\]/g, " ").trim()
     const status = request.nextUrl.searchParams.get("status")
 
     const supabase = createAdminClient()
@@ -97,21 +107,34 @@ export async function POST(request: NextRequest) {
     const payload = CounterGiftCardSchema.parse(await request.json())
     const supabase = createAdminClient()
 
-    const { data: service, error: serviceError } = await supabase
-      .from("services")
-      .select("id, name, price_cents, is_active, category")
-      .eq("id", payload.service_id)
-      .single()
+    let service: { id: string; name: string; price_cents: number } | null = null
+    if (payload.kind === "amount") {
+      const amountError = giftCardAmountError(payload.amount_cents ?? null)
+      if (amountError) return NextResponse.json({ error: amountError }, { status: 400 })
+      if (!(await giftCardBalancesReady(supabase))) {
+        return NextResponse.json({ error: "Les cartes à montant libre nécessitent la mise à jour de la base (migration 2026-12-11)." }, { status: 503 })
+      }
+    } else {
+      if (!payload.service_id) return NextResponse.json({ error: "Choisissez une prestation." }, { status: 400 })
+      const { data, error: serviceError } = await supabase
+        .from("services")
+        .select("id, name, price_cents, is_active, category")
+        .eq("id", payload.service_id)
+        .single()
 
-    if (serviceError || !service || service.is_active === false) {
-      return NextResponse.json({ error: "Service introuvable ou inactif" }, { status: 404 })
-    }
+      if (serviceError || !data || data.is_active === false) {
+        return NextResponse.json({ error: "Service introuvable ou inactif" }, { status: 404 })
+      }
 
-    // Same rule as the online gift page: a limited-time offer sold at the till
-    // would be redeemed after the offer ends, at a price the salons no longer practise.
-    if (!isGiftCardEligible(service)) {
-      return NextResponse.json({ error: GIFT_CARD_INELIGIBLE_MESSAGE }, { status: 400 })
+      // Same rule as the online gift page: a limited-time offer sold at the till
+      // would be redeemed after the offer ends, at a price the salons no longer practise.
+      if (!isGiftCardEligible(data)) {
+        return NextResponse.json({ error: GIFT_CARD_INELIGIBLE_MESSAGE }, { status: 400 })
+      }
+      service = data
     }
+    const amountCents = service ? service.price_cents : (payload.amount_cents as number)
+    const label = giftCardLabel({ kind: payload.kind, amount_cents: amountCents, service })
 
     const now = new Date().toISOString()
     const { data: seller } = await supabase
@@ -125,13 +148,14 @@ export async function POST(request: NextRequest) {
       .from("gift_cards")
       .insert([{
         code,
-        service_id: service.id,
+        service_id: service?.id ?? null,
+        ...(payload.kind === "amount" ? { kind: "amount", balance_cents: amountCents } : {}),
         buyer_name: payload.buyer_name,
         buyer_email: payload.buyer_email.toLowerCase(),
         recipient_email: payload.recipient_email ? payload.recipient_email.toLowerCase() : null,
         recipient_name: payload.recipient_name || null,
         personal_message: payload.personal_message || null,
-        amount_cents: service.price_cents,
+        amount_cents: amountCents,
         status: "active",
         purchased_at: now,
         payment_status: "paid",
@@ -176,8 +200,9 @@ export async function POST(request: NextRequest) {
         entity_id: giftCard.id,
         changes: {
           buyer_email: giftCard.buyer_email,
-          service_id: service.id,
-          amount_cents: service.price_cents,
+          service_id: service?.id ?? null,
+          kind: payload.kind,
+          amount_cents: amountCents,
           payment_method: payload.payment_method,
         },
       }])
@@ -192,7 +217,7 @@ export async function POST(request: NextRequest) {
         recipientEmail: giftCard.recipient_email,
         recipientName: giftCard.recipient_name,
         personalMessage: giftCard.personal_message,
-        serviceName: service.name,
+        serviceName: label,
         code: giftCard.code,
         purchasedAt: giftCard.purchased_at,
         paymentMethod: payload.payment_method,
@@ -208,8 +233,8 @@ export async function POST(request: NextRequest) {
       const sellerName = seller ? `${seller.first_name || ""} ${seller.last_name || ""}`.trim() : auth.payload.email
       await sendCounterSaleAdminEmail({
         saleType: "gift_card",
-        itemName: service.name,
-        amountLabel: `${(service.price_cents / 100).toFixed(2)} EUR`,
+        itemName: label,
+        amountLabel: `${(amountCents / 100).toFixed(2)} EUR`,
         customerName: payload.buyer_name,
         customerEmail: giftCard.buyer_email,
         paymentMethod: payload.payment_method,

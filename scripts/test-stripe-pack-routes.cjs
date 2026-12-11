@@ -33,7 +33,7 @@ async function main() {
     '@/lib/client-auth': { findClientByEmail: async () => ({ auth_user_id: id }), findAuthUserByEmail: async () => ({ id }) },
     '@/lib/gift-cards': { getBaseUrl: () => 'https://example.com' },
     '@/lib/supabase/admin': { createAdminClient: () => ({ from(table) { const q = { select() { return q }, eq() { return q }, async single() { return { data: { id, name: 'Forfait', price: 200, number_of_sessions: 3, allowed_installments: [1, 2] }, error: null } }, async insert(data) { storedCheckout = data[0]; return { error: null } } }; return q } }) },
-    '@/lib/stripe': { getStripeClient: () => ({ checkout: { sessions: { async create(params) { checkoutParams = params; return { id: 'cs_single', url: 'https://checkout.stripe.com/test' } } } } }) },
+    '@/lib/stripe': { isStripeEnabled: true, getStripeClient: () => ({ checkout: { sessions: { async create(params) { checkoutParams = params; return { id: 'cs_single', url: 'https://checkout.stripe.com/test' } } } } }) },
   })
   const single = await singlePurchase.POST({ json: async () => ({ ...payload, installment_count: 1 }), nextUrl: { origin: 'https://example.com' } })
   assert.equal(single.status, 200); assert.equal(checkoutParams.mode, 'payment'); assert.equal(checkoutParams.line_items[0].price_data.unit_amount, 20000)
@@ -60,6 +60,7 @@ async function main() {
     } }
     const route = load('app/api/stripe/webhook/route.ts', {
       '@/lib/supabase/admin': { createAdminClient: () => db },
+      '@/lib/gift-card-addons': { ShippingAddressSchema: require('zod').z.object({}).passthrough() },
       '@/lib/stripe': { stripeWebhookSecret: 'test', getStripeClient: () => ({ webhooks: { constructEvent() { if (invalidSignature) throw new Error('Bad signature'); return event } } }) },
       '@/lib/stripe-pack-billing': {
         getInvoiceSubscriptionId: x => x.parent?.subscription_details?.subscription || x.subscription,

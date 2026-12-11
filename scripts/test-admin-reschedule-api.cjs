@@ -24,8 +24,16 @@ async function scenario(rpcError=null,options={}){
    return {payload:{role:actor.role,staffId:options.missingActorId?undefined:actorId}}
   }}
   // Synchronization runs after the route; this test covers the versioned database write only.
+  if (name === '@/lib/gift-card-balance') return { giftCardBalancesReady: async () => false }
+
+  if (name === '@/lib/gift-cards') return { normalizeGiftCardCode: (value) => (value || '').toUpperCase().replace(/[^A-Z0-9]/g, '') }
+
   if(name==='@/lib/sync/trigger')return {syncAfterBookingChange(){},loadRemoteCopies:async()=>[],cancelRemoteCopiesAfterDelete(){}}
   if(name==='next/server')return {NextResponse:{json:(data,init)=>({data,status:init?.status||200})}}
+  if (name === '@/lib/gift-card-balance') return { giftCardBalancesReady: async () => false }
+
+  if (name === '@/lib/gift-cards') return { normalizeGiftCardCode: (value) => (value || '').toUpperCase().replace(/[^A-Z0-9]/g, '') }
+
   if(name==='@/lib/sync/trigger')return { syncAfterBookingChange: () => {}, loadRemoteCopies: async () => [], cancelRemoteCopiesAfterDelete: () => {} }
   return require(name)
  }})

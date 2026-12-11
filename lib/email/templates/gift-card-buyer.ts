@@ -18,6 +18,8 @@ export type PhysicalGiftSummary = {
   deliveryFeeCents: number
   shipping: { name: string; phone?: string | null; line1: string; line2?: string | null; postal_code: string; city: string; country: string } | null
   extraAnswers?: Record<string, string> | null
+  /** The salon chosen to collect the gift, when it is not shipped. */
+  pickupSalonName?: string | null
 }
 
 export function giftCardBuyerSubject(params: { serviceName: string }) {
@@ -42,7 +44,7 @@ export function physicalGiftHtml(gift: PhysicalGiftSummary) {
           ${address
             ? `<p style="margin:8px 0 0; font-size:16px; line-height:1.6; color:#5f4a36;"><strong>Expédié à :</strong><br/>${address}</p>
           <p style="margin:10px 0 0; font-size:14px; color:#8b6b46;">Le salon prépare votre colis et vous prévient de son envoi.</p>`
-            : `<p style="margin:8px 0 0; font-size:16px; color:#5f4a36;">À retirer au salon : présentez cet email à l'accueil.</p>`}
+            : `<p style="margin:8px 0 0; font-size:16px; color:#5f4a36;">À retirer gratuitement ${gift.pickupSalonName ? `au <strong>${escapeHtml(gift.pickupSalonName)}</strong>` : "au salon"} : présentez cet email à l'accueil. Le salon est prévenu et prépare votre commande.</p>`}
         </div>`
 }
 

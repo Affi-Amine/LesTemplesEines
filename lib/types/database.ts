@@ -157,8 +157,13 @@ export interface LoyaltyTransaction {
 export interface GiftCard {
   id: string
   code: string
-  service_id: string
+  /** Null on a free-amount card. */
+  service_id: string | null
   service?: Service | null
+  /** "service": a prestation is offered; "amount": a free amount (balance migration). */
+  kind?: "service" | "amount"
+  /** What is left to spend; the card is fully used only at 0. Absent before the balance migration. */
+  balance_cents?: number
   buyer_name: string | null
   buyer_email: string
   recipient_email: string | null

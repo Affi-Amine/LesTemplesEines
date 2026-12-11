@@ -10,14 +10,15 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { ServiceCatalog } from "@/components/service-catalog"
+import { GiftOrderDialog, type GiftOrderSelection } from "@/components/gift/gift-order-dialog"
+import { GiftValuePicker, type GiftValueMode } from "@/components/gift/gift-value-picker"
 import { useServices } from "@/lib/hooks/use-services"
 import { fetchAPI } from "@/lib/api/client"
-import { formatGiftCardCode, isGiftCardEligible } from "@/lib/gift-cards"
-import { formatEuros, MAX_ADDON_QUANTITY, priceGiftCardOrder } from "@/lib/gift-card-addons"
+import { formatGiftCardCode, giftCardAmountError, giftCardLabel, isGiftCardEligible, parseGiftCardAmountCents } from "@/lib/gift-cards"
+import { formatEuros } from "@/lib/gift-card-addons"
 import type { GiftCardAddon } from "@/lib/types/database"
-import { Mail, Gift, Package, Truck, Store, Minus, Plus, Check } from "lucide-react"
+import { Mail, Gift } from "lucide-react"
 import { toast } from "sonner"
 
 type CheckoutStatus = {
@@ -32,8 +33,6 @@ type CheckoutStatus = {
     recipient_email: string | null
   } | null
 }
-
-const EMPTY_SHIPPING = { name: "", phone: "", line1: "", line2: "", postal_code: "", city: "", country: "France" }
 
 function GiftPageContent() {
   const searchParams = useSearchParams()
@@ -51,17 +50,15 @@ function GiftPageContent() {
     personal_message: "",
   })
 
-  // Physical extras, offered in a dialog right before payment (gift cards only).
+  // Formats offered after the value: the printed card with its envelope, the gift box…
   const { data: addons } = useQuery({
     queryKey: ["gift-card-addons"],
     queryFn: () => fetchAPI<GiftCardAddon[]>("/gift-card-addons"),
     staleTime: 60_000,
   })
-  const [extrasOpen, setExtrasOpen] = useState(false)
-  const [addonId, setAddonId] = useState<string | null>(null)
-  const [quantity, setQuantity] = useState(1)
-  const [shipping, setShipping] = useState(EMPTY_SHIPPING)
-  const [extraAnswers, setExtraAnswers] = useState<Record<string, string>>({})
+  const [orderOpen, setOrderOpen] = useState(false)
+  const [mode, setMode] = useState<GiftValueMode>("service")
+  const [amountText, setAmountText] = useState("")
 
   // Limited-time offers are not sold as gift cards: they would be redeemed
   // once the offer is over, at a price the salons no longer practise.
@@ -74,11 +71,12 @@ function GiftPageContent() {
     () => giftableServices.find((service) => service.id === selectedServiceId),
     [giftableServices, selectedServiceId]
   )
-  const selectedAddon = useMemo(() => (addons || []).find((addon) => addon.id === addonId) || null, [addons, addonId])
-  const priced = useMemo(
-    () => priceGiftCardOrder(selectedService?.price_cents || 0, selectedAddon, quantity),
-    [selectedService, selectedAddon, quantity]
-  )
+  const amountCents = parseGiftCardAmountCents(amountText)
+  const amountValid = mode === "amount" && !giftCardAmountError(amountCents)
+  const giftCents = mode === "amount" ? (amountValid ? (amountCents as number) : 0) : selectedService?.price_cents || 0
+  const giftLabel = mode === "amount"
+    ? giftCardLabel({ kind: "amount", amount_cents: giftCents })
+    : selectedService?.name || ""
 
   const { data: checkoutStatus } = useQuery({
     queryKey: ["gift-checkout-status", sessionId],
@@ -93,53 +91,27 @@ function GiftPageContent() {
     }
   }, [checkoutState])
 
-  useEffect(() => {
-    // A new extra starts with its own answers; the address is kept between tries.
-    setExtraAnswers({})
-    setQuantity(1)
-  }, [addonId])
+  const hasValue = mode === "amount" ? amountValid : Boolean(selectedService)
+  const canSubmit = Boolean(hasValue && form.buyer_name && form.buyer_email)
 
-  const canSubmit = Boolean(selectedService && form.buyer_name && form.buyer_email)
-
-  const startPayment = async (withAddon: boolean) => {
-    if (!selectedService || !form.buyer_email) {
-      toast.error("Veuillez choisir une prestation et renseigner le nom et l'email de l'offrant.")
+  const startPayment = async (selection: GiftOrderSelection | null) => {
+    if (!canSubmit) {
+      toast.error("Choisissez une prestation ou un montant et renseignez le nom et l'email de l'offrant.")
       return
     }
-    if (withAddon && selectedAddon) {
-      if (selectedAddon.requires_shipping) {
-        const missing = (["name", "phone", "line1", "postal_code", "city"] as const).find((key) => !shipping[key].trim())
-        if (missing) {
-          toast.error("Complétez l'adresse de livraison du cadeau physique.")
-          return
-        }
-      }
-      const unanswered = (selectedAddon.extra_fields || []).find((field) => field.required && !(extraAnswers[field.label] || "").trim())
-      if (unanswered) {
-        toast.error(`Précisez « ${unanswered.label} ».`)
-        return
-      }
-    }
-
     setIsSubmitting(true)
     try {
       const response = await fetchAPI<{ url: string }>("/gift-cards/purchase", {
         method: "POST",
         body: JSON.stringify({
-          service_id: selectedService.id,
+          kind: mode,
+          ...(mode === "amount" ? { amount_cents: giftCents } : { service_id: selectedService?.id }),
           buyer_name: form.buyer_name,
           buyer_email: form.buyer_email,
           recipient_email: form.recipient_email || undefined,
           recipient_name: form.recipient_name || undefined,
           personal_message: form.personal_message || undefined,
-          addon: withAddon && selectedAddon
-            ? {
-                addon_id: selectedAddon.id,
-                quantity,
-                shipping: selectedAddon.requires_shipping ? { ...shipping, line2: shipping.line2 || undefined } : undefined,
-                extra_answers: extraAnswers,
-              }
-            : undefined,
+          addon: selection || undefined,
         }),
       })
 
@@ -152,15 +124,12 @@ function GiftPageContent() {
 
   const handlePurchase = () => {
     if (!canSubmit) {
-      toast.error("Veuillez choisir une prestation et renseigner le nom et l'email de l'offrant.")
+      toast.error(mode === "amount" && !amountValid
+        ? giftCardAmountError(amountCents)
+        : "Choisissez une prestation et renseignez le nom et l'email de l'offrant.")
       return
     }
-    // Nothing physical on offer: straight to payment, as before.
-    if (!addons?.length) {
-      void startPayment(false)
-      return
-    }
-    setExtrasOpen(true)
+    setOrderOpen(true)
   }
 
   return (
@@ -175,15 +144,14 @@ function GiftPageContent() {
             </span>
             <h1 className="text-2xl font-serif font-semibold leading-tight sm:text-4xl md:text-5xl md:font-bold">Offrir une expérience Les Temples</h1>
             <p className="max-w-2xl text-[0.82rem] leading-6 text-muted-foreground sm:mx-auto sm:text-base sm:leading-7">
-              Choisissez une prestation, ajoutez un message, puis finalisez la carte cadeau en ligne.
-              {addons?.length ? " Vous pourrez y joindre un cadeau physique livré chez vous." : ""}
+              Offrez une prestation ou le montant de votre choix, en carte numérique, en carte imprimée avec son enveloppe ou en coffret bien-être.
             </p>
           </div>
 
           <div className="grid min-w-0 grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,0.9fr)] lg:gap-8">
             <div className="min-w-0 space-y-3 sm:space-y-6">
-              <h2 className="text-base font-semibold sm:text-2xl">1. Choisir une prestation</h2>
-              {isLoading ? (
+              <h2 className="text-base font-semibold sm:text-2xl">1. Que souhaitez-vous offrir ?</h2>
+              <GiftValuePicker mode={mode} onModeChange={setMode} amountText={amountText} onAmountTextChange={setAmountText} catalog={isLoading ? (
                 <div className="space-y-3">
                   {[1, 2, 3, 4].map((item) => (
                     <div key={item} className="rounded-xl border border-primary/10 p-4 animate-pulse">
@@ -200,22 +168,22 @@ function GiftPageContent() {
                   onSelectService={setSelectedServiceId}
                   compact
                 />
-              )}
+              )} />
             </div>
 
             <Card className="min-w-0 gap-3.5 space-y-0 rounded-xl border-primary/10 bg-card/60 px-3.5 py-4 shadow-none sm:gap-4 sm:space-y-5 sm:p-6 lg:sticky lg:top-24">
               <h2 className="text-base font-semibold sm:text-2xl">2. Informations d&apos;envoi</h2>
 
-              {selectedService ? (
+              {hasValue ? (
                 <div className="rounded-xl border border-primary/10 bg-background/28 p-3.5 sm:p-4">
-                  <p className="text-sm text-muted-foreground">Prestation sélectionnée</p>
-                  <p className="break-words font-semibold">{selectedService.name}</p>
-                  <p className="text-sm text-muted-foreground mt-1">{selectedService.duration_minutes} min</p>
-                  <p className="text-lg font-bold text-primary mt-2">{(selectedService.price_cents / 100).toFixed(2)}€</p>
+                  <p className="text-sm text-muted-foreground">{mode === "amount" ? "Montant offert" : "Prestation sélectionnée"}</p>
+                  <p className="break-words font-semibold">{mode === "amount" ? "Carte cadeau à montant libre" : selectedService?.name}</p>
+                  {mode === "service" && selectedService && <p className="text-sm text-muted-foreground mt-1">{selectedService.duration_minutes} min</p>}
+                  <p className="text-lg font-bold text-primary mt-2">{formatEuros(giftCents)}</p>
                 </div>
               ) : (
                 <div className="rounded-xl border border-dashed border-primary/15 p-3.5 text-sm text-muted-foreground sm:p-4">
-                  Sélectionne d&apos;abord une prestation dans la liste.
+                  {mode === "amount" ? "Saisissez d'abord le montant à offrir." : "Sélectionnez d'abord une prestation dans la liste."}
                 </div>
               )}
 
@@ -273,7 +241,7 @@ function GiftPageContent() {
               </div>
 
               <Button onClick={handlePurchase} disabled={!canSubmit || isSubmitting} className="w-full">
-                {isSubmitting ? "Redirection vers Stripe..." : addons?.length ? "Continuer" : "Payer"}
+                {isSubmitting ? "Redirection vers Stripe..." : "Continuer"}
               </Button>
 
               <p className="text-xs text-muted-foreground">
@@ -313,114 +281,15 @@ function GiftPageContent() {
       </section>
       <Footer />
 
-      <Dialog open={extrasOpen} onOpenChange={(open) => { if (!isSubmitting) setExtrasOpen(open) }}>
-        <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>Un petit plus avec votre carte cadeau ?</DialogTitle>
-            <DialogDescription>
-              La carte cadeau est envoyée par email dans tous les cas. Vous pouvez y joindre un cadeau physique, livré à l&apos;adresse de votre choix.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="grid gap-3">
-            <button
-              type="button"
-              onClick={() => setAddonId(null)}
-              aria-pressed={addonId === null}
-              className={`flex items-center gap-3 rounded-xl border p-3 text-left transition ${addonId === null ? "border-primary bg-primary/5 ring-1 ring-primary" : "border-border hover:bg-muted/40"}`}
-            >
-              <Mail className="h-5 w-5 shrink-0 text-primary" />
-              <div className="min-w-0 flex-1">
-                <p className="font-medium">Carte cadeau par email uniquement</p>
-                <p className="text-sm text-muted-foreground">Sans supplément</p>
-              </div>
-              {addonId === null && <Check className="h-5 w-5 text-primary" />}
-            </button>
-
-            {(addons || []).map((addon) => {
-              const active = addonId === addon.id
-              return (
-                <button
-                  key={addon.id}
-                  type="button"
-                  onClick={() => setAddonId(addon.id)}
-                  aria-pressed={active}
-                  className={`flex gap-3 rounded-xl border p-3 text-left transition ${active ? "border-primary bg-primary/5 ring-1 ring-primary" : "border-border hover:bg-muted/40"}`}
-                >
-                  {addon.image_url ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={addon.image_url} alt="" className="h-20 w-20 shrink-0 rounded-lg object-cover" />
-                  ) : (
-                    <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-lg bg-muted"><Package className="h-7 w-7 text-muted-foreground" /></div>
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-                      <p className="font-medium">{addon.name}</p>
-                      <p className="font-semibold text-primary">{formatEuros(addon.price_cents)}</p>
-                    </div>
-                    {addon.description && <p className="mt-1 text-sm text-muted-foreground">{addon.description}</p>}
-                    <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-                      {addon.requires_shipping ? <><Truck className="h-3.5 w-3.5" />Livraison {addon.delivery_fee_cents > 0 ? formatEuros(addon.delivery_fee_cents) : "offerte"}</> : <><Store className="h-3.5 w-3.5" />À retirer au salon</>}
-                    </p>
-                  </div>
-                  {active && <Check className="h-5 w-5 shrink-0 text-primary" />}
-                </button>
-              )
-            })}
-          </div>
-
-          {selectedAddon && (
-            <div className="space-y-4 rounded-xl border border-primary/10 bg-background/40 p-4">
-              <div className="flex items-center justify-between gap-3">
-                <Label>Quantité</Label>
-                <div className="flex items-center gap-2">
-                  <Button type="button" variant="outline" size="icon" className="h-9 w-9" aria-label="Moins" disabled={quantity <= 1} onClick={() => setQuantity((value) => Math.max(1, value - 1))}><Minus className="h-4 w-4" /></Button>
-                  <span className="w-8 text-center font-medium tabular-nums">{quantity}</span>
-                  <Button type="button" variant="outline" size="icon" className="h-9 w-9" aria-label="Plus" disabled={quantity >= MAX_ADDON_QUANTITY} onClick={() => setQuantity((value) => Math.min(MAX_ADDON_QUANTITY, value + 1))}><Plus className="h-4 w-4" /></Button>
-                </div>
-              </div>
-
-              {(selectedAddon.extra_fields || []).map((field) => (
-                <div key={field.label} className="space-y-2">
-                  <Label htmlFor={`extra-${field.label}`}>{field.label}{field.required ? " *" : ""}</Label>
-                  <Input id={`extra-${field.label}`} value={extraAnswers[field.label] || ""} onChange={(e) => setExtraAnswers((current) => ({ ...current, [field.label]: e.target.value }))} />
-                </div>
-              ))}
-
-              {selectedAddon.requires_shipping && (
-                <div className="space-y-3">
-                  <p className="flex items-center gap-2 text-sm font-medium"><Truck className="h-4 w-4 text-primary" />Adresse de livraison</p>
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <div className="space-y-1.5"><Label htmlFor="ship-name">Nom complet *</Label><Input id="ship-name" autoComplete="name" value={shipping.name} onChange={(e) => setShipping({ ...shipping, name: e.target.value })} /></div>
-                    <div className="space-y-1.5"><Label htmlFor="ship-phone">Téléphone *</Label><Input id="ship-phone" type="tel" autoComplete="tel" value={shipping.phone} onChange={(e) => setShipping({ ...shipping, phone: e.target.value })} /></div>
-                  </div>
-                  <div className="space-y-1.5"><Label htmlFor="ship-line1">Adresse *</Label><Input id="ship-line1" autoComplete="address-line1" value={shipping.line1} onChange={(e) => setShipping({ ...shipping, line1: e.target.value })} /></div>
-                  <div className="space-y-1.5"><Label htmlFor="ship-line2">Complément</Label><Input id="ship-line2" autoComplete="address-line2" value={shipping.line2} onChange={(e) => setShipping({ ...shipping, line2: e.target.value })} /></div>
-                  <div className="grid gap-3 sm:grid-cols-[140px_1fr_1fr]">
-                    <div className="space-y-1.5"><Label htmlFor="ship-postal">Code postal *</Label><Input id="ship-postal" autoComplete="postal-code" value={shipping.postal_code} onChange={(e) => setShipping({ ...shipping, postal_code: e.target.value })} /></div>
-                    <div className="space-y-1.5"><Label htmlFor="ship-city">Ville *</Label><Input id="ship-city" autoComplete="address-level2" value={shipping.city} onChange={(e) => setShipping({ ...shipping, city: e.target.value })} /></div>
-                    <div className="space-y-1.5"><Label htmlFor="ship-country">Pays</Label><Input id="ship-country" autoComplete="country-name" value={shipping.country} onChange={(e) => setShipping({ ...shipping, country: e.target.value })} /></div>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          <div className="space-y-1 rounded-xl bg-muted/40 p-4 text-sm">
-            <div className="flex justify-between"><span>Carte cadeau — {selectedService?.name}</span><span>{formatEuros(priced.service_cents)}</span></div>
-            {selectedAddon && <div className="flex justify-between"><span>{selectedAddon.name}{quantity > 1 ? ` × ${quantity}` : ""}</span><span>{formatEuros(priced.addon_cents)}</span></div>}
-            {selectedAddon?.requires_shipping && <div className="flex justify-between"><span>Livraison</span><span>{priced.delivery_cents > 0 ? formatEuros(priced.delivery_cents) : "Offerte"}</span></div>}
-            <div className="flex justify-between border-t pt-2 text-base font-semibold"><span>Total</span><span>{formatEuros(priced.total_cents)}</span></div>
-          </div>
-
-          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-            <Button type="button" variant="outline" disabled={isSubmitting} onClick={() => setExtrasOpen(false)}>Retour</Button>
-            <Button type="button" disabled={isSubmitting} onClick={() => void startPayment(Boolean(selectedAddon))}>
-              {isSubmitting ? "Redirection vers Stripe..." : `Payer ${formatEuros(priced.total_cents)}`}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <GiftOrderDialog
+        open={orderOpen}
+        onOpenChange={setOrderOpen}
+        giftLabel={giftLabel}
+        giftCents={giftCents}
+        addons={addons || []}
+        isSubmitting={isSubmitting}
+        onPay={(selection) => void startPayment(selection)}
+      />
     </main>
   )
 }

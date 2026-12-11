@@ -7,9 +7,10 @@ import Stripe from "stripe"
 import { z } from "zod"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { getStripeClient, stripeWebhookSecret } from "@/lib/stripe"
-import { generateGiftCardCode } from "@/lib/gift-cards"
+import { generateGiftCardCode, giftCardLabel } from "@/lib/gift-cards"
+import { giftCardBalancesReady } from "@/lib/gift-card-balance"
 import { sendGiftCardEmails } from "@/lib/email/gift-cards"
-import { sendGiftAddonOrderAdminEmail } from "@/lib/email/sale-notifications"
+import { sendGiftAddonOrderAdminEmail, sendGiftPickupSalonEmail } from "@/lib/email/sale-notifications"
 import { loadGiftCardDesign } from "@/lib/gift-card-design-store"
 import { ShippingAddressSchema } from "@/lib/gift-card-addons"
 import { createBookableAppointment } from "@/lib/appointments/create"
@@ -28,12 +29,17 @@ const StoredAddonSchema = z.object({
   price_cents: z.number().int().min(0),
   delivery_fee_cents: z.number().int().min(0),
   requires_shipping: z.boolean(),
+  reception: z.enum(["shipping", "pickup"]).optional(),
   shipping: ShippingAddressSchema.nullable().optional(),
+  pickup_salon: z.object({ id: z.string().uuid(), name: z.string(), city: z.string().nullable().optional(), email: z.string().nullable().optional() }).nullable().optional(),
   extra_answers: z.record(z.string()).default({}),
 })
 
 const GiftCardPayloadSchema = z.object({
-  service_id: z.string().uuid(),
+  // Sessions opened before free-amount cards carry no kind: they are prestation cards.
+  kind: z.enum(["service", "amount"]).default("service"),
+  service_id: z.string().uuid().optional(),
+  amount_cents: z.number().int().positive().optional(),
   buyer_name: z.string().min(1),
   buyer_email: z.string().email(),
   recipient_email: z.string().email().optional(),
@@ -93,15 +99,23 @@ async function handleGiftCardCheckout(
   }
 
   const payload = GiftCardPayloadSchema.parse(storedSession.payload)
-  const { data: service, error: serviceError } = await supabase
-    .from("services")
-    .select("id, name, price_cents")
-    .eq("id", payload.service_id)
-    .single()
-
-  if (serviceError || !service) {
-    throw new Error("Service not found for gift card payment")
+  let service: { id: string; name: string; price_cents: number } | null = null
+  if (payload.kind === "service") {
+    const { data, error: serviceError } = await supabase
+      .from("services")
+      .select("id, name, price_cents")
+      .eq("id", payload.service_id as string)
+      .single()
+    if (serviceError || !data) {
+      throw new Error("Service not found for gift card payment")
+    }
+    service = data
+  } else if (!payload.amount_cents) {
+    throw new Error("Amount missing for a free-amount gift card payment")
   }
+  const amountCents = service ? service.price_cents : (payload.amount_cents as number)
+  const label = giftCardLabel({ kind: payload.kind, amount_cents: amountCents, service })
+  const balancesReady = await giftCardBalancesReady(supabase)
 
   const code = await generateUniqueGiftCardCode(supabase)
 
@@ -109,13 +123,15 @@ async function handleGiftCardCheckout(
     .from("gift_cards")
     .insert([{
       code,
-      service_id: service.id,
+      service_id: service?.id ?? null,
+      // Columns of the balance migration; prestation cards get them from the database defaults.
+      ...(payload.kind === "amount" || balancesReady ? { kind: payload.kind, balance_cents: amountCents } : {}),
       buyer_name: payload.buyer_name,
       buyer_email: payload.buyer_email,
       recipient_email: payload.recipient_email || null,
       recipient_name: payload.recipient_name || null,
       personal_message: payload.personal_message || null,
-      amount_cents: service.price_cents,
+      amount_cents: amountCents,
       status: "active",
       purchased_at: new Date().toISOString(),
       payment_status: "paid",
@@ -135,6 +151,10 @@ async function handleGiftCardCheckout(
   // payment is already taken, so a failure here is logged for a manual entry
   // and the emails still describe the extra.
   let addonOrderId: string | null = null
+  const pickupSalon = payload.addon?.reception === "pickup" ? payload.addon.pickup_salon || null : null
+  const pickupSalonName = pickupSalon ? [pickupSalon.name, pickupSalon.city].filter(Boolean).join(" – ") : null
+  // Also written as an answer so the order list shows it whatever the database version.
+  const orderAnswers = pickupSalonName ? { ...(payload.addon?.extra_answers || {}), "Retrait en salon": pickupSalonName } : payload.addon?.extra_answers || {}
   if (payload.addon) {
     const { data: order, error: orderError } = await supabase
       .from("gift_card_addon_orders")
@@ -146,7 +166,8 @@ async function handleGiftCardCheckout(
         addon_price_cents: payload.addon.price_cents,
         delivery_fee_cents: payload.addon.delivery_fee_cents,
         shipping: payload.addon.shipping || null,
-        extra_answers: payload.addon.extra_answers,
+        extra_answers: orderAnswers,
+        ...(pickupSalon && balancesReady ? { pickup_salon_id: pickupSalon.id } : {}),
         status: "a_preparer",
         stripe_checkout_session_id: checkoutSession.id,
       }])
@@ -167,6 +188,7 @@ async function handleGiftCardCheckout(
         deliveryFeeCents: payload.addon.delivery_fee_cents,
         shipping: payload.addon.shipping || null,
         extraAnswers: payload.addon.extra_answers,
+        pickupSalonName,
       }
     : null
 
@@ -177,7 +199,7 @@ async function handleGiftCardCheckout(
       recipientEmail: giftCard.recipient_email,
       recipientName: giftCard.recipient_name,
       personalMessage: giftCard.personal_message,
-      serviceName: service.name,
+      serviceName: label,
       code: giftCard.code,
       purchasedAt: giftCard.purchased_at,
       paymentMethod: "stripe",
@@ -194,7 +216,7 @@ async function handleGiftCardCheckout(
         giftCardCode: giftCard.code,
         buyerName: payload.buyer_name,
         buyerEmail: giftCard.buyer_email,
-        serviceName: service.name,
+        serviceName: label,
         gift: physicalGift,
         recorded: Boolean(addonOrderId),
       })
@@ -203,12 +225,30 @@ async function handleGiftCardCheckout(
     }
   }
 
+  // The salon chosen for the pickup prepares the order.
+  if (physicalGift && pickupSalon?.email) {
+    try {
+      await sendGiftPickupSalonEmail({
+        salonEmail: pickupSalon.email,
+        salonName: pickupSalonName || pickupSalon.name,
+        giftCardCode: giftCard.code,
+        giftLabel: label,
+        buyerName: payload.buyer_name,
+        buyerEmail: giftCard.buyer_email,
+        recipientName: giftCard.recipient_name,
+        gift: physicalGift,
+      })
+    } catch (emailError) {
+      console.error("[stripe] Failed to send salon pickup email:", emailError)
+    }
+  }
+
   if (typeof checkoutSession.payment_intent === "string") {
     try {
       await getStripeClient().paymentIntents.update(checkoutSession.payment_intent, {
         metadata: {
           type: "gift_card",
-          service_id: service.id,
+          service_id: service?.id || "",
           gift_card_id: giftCard.id,
           appointment_id: "",
         },

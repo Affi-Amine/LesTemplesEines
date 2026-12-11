@@ -14,7 +14,8 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { useServices } from "@/lib/hooks/use-services"
 import { fetchAPI } from "@/lib/api/client"
-import { formatGiftCardCode, isGiftCardEligible } from "@/lib/gift-cards"
+import { formatGiftCardCode, giftCardAmountError, giftCardBalanceCents, isGiftCardEligible, parseGiftCardAmountCents } from "@/lib/gift-cards"
+import { GiftCardHistoryDialog } from "@/components/admin/gift-card-history-dialog"
 import { getPaymentMethodLabel } from "@/lib/payments"
 import { Ban, CalendarDays, CheckCircle2, Clock3, Download, Eye, Gift, Mail, Plus, Search } from "lucide-react"
 import { toast } from "sonner"
@@ -28,6 +29,8 @@ type GiftCardRow = {
   recipient_name: string | null
   personal_message: string | null
   amount_cents: number
+  kind?: "service" | "amount"
+  balance_cents?: number
   status: "active" | "used" | "cancelled"
   payment_status: "paid" | "unpaid"
   payment_method: string | null
@@ -70,6 +73,9 @@ export default function AdminGiftCardsPage() {
   const [status, setStatus] = useState("all")
   const [saleOpen, setSaleOpen] = useState(false)
   const [isSelling, setIsSelling] = useState(false)
+  const [historyCode, setHistoryCode] = useState<string | null>(null)
+  const [saleKind, setSaleKind] = useState<"service" | "amount">("service")
+  const [saleAmount, setSaleAmount] = useState("")
   const [saleForm, setSaleForm] = useState({
     service_id: "",
     buyer_name: "",
@@ -129,6 +135,8 @@ export default function AdminGiftCardsPage() {
   }
 
   const resetSaleForm = () => {
+    setSaleKind("service")
+    setSaleAmount("")
     setSaleForm({
       service_id: "",
       buyer_name: "",
@@ -142,8 +150,13 @@ export default function AdminGiftCardsPage() {
   }
 
   const sellGiftCard = async () => {
-    if (!saleForm.service_id) {
+    const amountCents = parseGiftCardAmountCents(saleAmount)
+    if (saleKind === "service" && !saleForm.service_id) {
       toast.error("Choisis une prestation.")
+      return
+    }
+    if (saleKind === "amount" && giftCardAmountError(amountCents)) {
+      toast.error(giftCardAmountError(amountCents))
       return
     }
 
@@ -151,7 +164,9 @@ export default function AdminGiftCardsPage() {
       setIsSelling(true)
       await fetchAPI("/gift-cards", {
         method: "POST",
-        body: JSON.stringify(saleForm),
+        body: JSON.stringify(saleKind === "amount"
+          ? { ...saleForm, service_id: undefined, kind: "amount", amount_cents: amountCents }
+          : { ...saleForm, kind: "service" }),
       })
       toast.success("Carte cadeau vendue.")
       resetSaleForm()
@@ -269,10 +284,18 @@ export default function AdminGiftCardsPage() {
                       {getPaymentBadge(giftCard.payment_status)}
                     </div>
                     <div>
-                      <p className="font-semibold">{giftCard.service?.name || "Prestation inconnue"}</p>
+                      <p className="font-semibold">{giftCard.kind === "amount" ? "Carte à montant libre" : giftCard.service?.name || "Prestation inconnue"}</p>
                       <p className="text-sm text-muted-foreground">
                         {(giftCard.amount_cents / 100).toFixed(2)}€{giftCard.service?.duration_minutes ? ` • ${giftCard.service.duration_minutes} min` : ""}
                       </p>
+                      {giftCard.status !== "cancelled" && (() => {
+                        const balance = giftCardBalanceCents(giftCard)
+                        return (
+                          <p className={`mt-1 text-sm font-medium ${balance > 0 ? "text-green-700" : "text-muted-foreground"}`}>
+                            Solde : {(balance / 100).toFixed(2)}€{balance > 0 && balance < giftCard.amount_cents ? ` sur ${(giftCard.amount_cents / 100).toFixed(2)}€` : ""}
+                          </p>
+                        )
+                      })()}
                     </div>
                     <div className="grid sm:grid-cols-2 gap-3 text-sm">
                       <div>
@@ -329,8 +352,12 @@ export default function AdminGiftCardsPage() {
                           Aperçu
                         </a>
                       </Button>
+                      <Button variant="ghost" size="sm" onClick={() => setHistoryCode(giftCard.code)}>
+                        <Clock3 className="mr-2 h-4 w-4" />
+                        Solde et historique
+                      </Button>
                     </div>
-                    {giftCard.used_at ? (
+                    {giftCardBalanceCents(giftCard) <= 0 && giftCard.used_at ? (
                       <div className="text-sm">
                         <p className="text-muted-foreground">Utilisée le</p>
                         <p>{new Date(giftCard.used_at).toLocaleString("fr-FR")}</p>
@@ -338,7 +365,7 @@ export default function AdminGiftCardsPage() {
                     ) : (
                       <div className="text-sm flex items-center gap-2 text-green-700">
                         <CheckCircle2 className="w-4 h-4" />
-                        Disponible pour réservation
+                        {giftCardBalanceCents(giftCard) < giftCard.amount_cents ? "Solde disponible" : "Disponible pour réservation"}
                       </div>
                     )}
                     {giftCard.appointment ? (
@@ -373,6 +400,8 @@ export default function AdminGiftCardsPage() {
         )}
       </div>
 
+      <GiftCardHistoryDialog code={historyCode} onClose={() => setHistoryCode(null)} />
+
       <Dialog open={saleOpen} onOpenChange={setSaleOpen}>
         <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
@@ -381,6 +410,25 @@ export default function AdminGiftCardsPage() {
           </DialogHeader>
 
           <div className="grid gap-4">
+            <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Type de carte">
+              {([["service", "Une prestation"], ["amount", "Un montant libre"]] as const).map(([value, label]) => (
+                <Button key={value} type="button" role="radio" aria-checked={saleKind === value}
+                  variant={saleKind === value ? "default" : "outline"} onClick={() => setSaleKind(value)}>
+                  {label}
+                </Button>
+              ))}
+            </div>
+
+            {saleKind === "amount" ? (
+              <div className="space-y-2">
+                <Label htmlFor="gift-amount">Montant (35 € minimum)</Label>
+                <Input id="gift-amount" inputMode="decimal" autoComplete="off" placeholder="Ex. 80"
+                  value={saleAmount} onChange={(event) => setSaleAmount(event.target.value)} />
+                {saleAmount.trim() && giftCardAmountError(parseGiftCardAmountCents(saleAmount)) && (
+                  <p className="text-sm text-destructive">{giftCardAmountError(parseGiftCardAmountCents(saleAmount))}</p>
+                )}
+              </div>
+            ) : (
             <div className="space-y-2">
               <Label htmlFor="gift-service">Prestation</Label>
               <select
@@ -402,6 +450,7 @@ export default function AdminGiftCardsPage() {
                 </p>
               )}
             </div>
+            )}
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">

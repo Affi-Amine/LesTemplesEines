@@ -92,3 +92,49 @@ assert.match(wrapped[1], /…$/)
 assert.deepEqual(plain(normalizeLines("")), [])
 assert.deepEqual(plain(normalizeLines("  Court  ", 10, 1)), ["Court"])
 console.log("PASS: the prestation name wraps on whole words and only the overflow is shortened")
+
+// ---- formats and reception (04/12/2026): delivery 4 € or free pickup at a chosen salon ----
+
+{
+  const coffret = { name: "Coffret Bien-être", price_cents: 3500, delivery_fee_cents: 400, requires_shipping: true, extra_fields: [] }
+  const card = { name: "Carte cadeau physique avec enveloppe", price_cents: 0, delivery_fee_cents: 400, requires_shipping: true, extra_fields: [] }
+  const amount = { name: "80 € à valoir sur nos soins", price_cents: 8000 }
+  assert.deepEqual(plain(priceGiftCardOrder(8000, { ...coffret, reception: "shipping" })), { service_cents: 8000, addon_cents: 3500, delivery_cents: 400, total_cents: 11900 })
+  assert.deepEqual(plain(priceGiftCardOrder(8000, { ...coffret, reception: "pickup" })), { service_cents: 8000, addon_cents: 3500, delivery_cents: 0, total_cents: 11500 })
+  assert.deepEqual(plain(priceGiftCardOrder(8000, { ...card, reception: "pickup" })), { service_cents: 8000, addon_cents: 0, delivery_cents: 0, total_cents: 8000 })
+  assert.equal(priceGiftCardOrder(8000, { ...card, reception: "shipping" }).total_cents, 8400)
+  // A free-amount card has no duration; a free printed card adds no Stripe line.
+  const lines = plain(buildGiftCardLineItems(amount, { ...card, reception: "shipping" }))
+  assert.deepEqual(lines.map((line) => [line.price_data.product_data.name, line.price_data.unit_amount, line.price_data.product_data.description]), [
+    ["Carte cadeau — 80 € à valoir sur nos soins", 8000, undefined],
+    ["Frais de livraison", 400, undefined],
+  ])
+
+  const salonId = "00000000-0000-4000-8000-000000000001"
+  const base = { addon_id: "00000000-0000-4000-8000-000000000002", quantity: 1, extra_answers: {} }
+  assert.throws(() => validateAddonSelection(coffret, { ...base, reception: "pickup" }), /salon/)
+  assert.doesNotThrow(() => validateAddonSelection(coffret, { ...base, reception: "pickup", pickup_salon_id: salonId }))
+  assert.throws(() => validateAddonSelection(coffret, { ...base, reception: "shipping" }), /adresse/)
+  assert.throws(() => validateAddonSelection({ ...coffret, requires_shipping: false }, { ...base, reception: "shipping" }), /uniquement en salon/)
+  assert.equal(AddonSelectionSchema.safeParse({ ...base, reception: "pickup", pickup_salon_id: "pas-un-id" }).success, false)
+  console.log("PASS: delivery is charged only for a home delivery; a pickup needs a salon, a delivery an address")
+}
+
+{
+  const { parseGiftCardAmountCents, giftCardAmountError, giftCardLabel, giftCardBalanceCents } = load("lib/gift-cards.ts")
+  assert.equal(parseGiftCardAmountCents("80"), 8000)
+  assert.equal(parseGiftCardAmountCents("80,50 €"), 8050)
+  assert.equal(parseGiftCardAmountCents("1 000"), 100000)
+  assert.equal(parseGiftCardAmountCents("abc"), null)
+  assert.equal(parseGiftCardAmountCents("12,345"), null)
+  assert.match(giftCardAmountError(3499), /minimum est de 35 €/)
+  assert.equal(giftCardAmountError(3500), "")
+  assert.match(giftCardAmountError(null), /montant/)
+  assert.match(giftCardAmountError(100001), /maximum/)
+  assert.equal(giftCardLabel({ kind: "amount", amount_cents: 8000 }).replace(/\s/g, " "), "80 € à valoir sur nos soins")
+  assert.equal(giftCardLabel({ kind: "service", amount_cents: 6500, service: { name: "Massage 1h" } }), "Massage 1h")
+  assert.equal(giftCardBalanceCents({ balance_cents: 1200, amount_cents: 8000, status: "active" }), 1200)
+  assert.equal(giftCardBalanceCents({ amount_cents: 8000, status: "active", used_at: null }), 8000)
+  assert.equal(giftCardBalanceCents({ amount_cents: 8000, status: "used", used_at: "2026-12-01" }), 0)
+  console.log("PASS: a free amount is read in euros, 35 € minimum, and labelled as such; balances fall back on the status before the migration")
+}

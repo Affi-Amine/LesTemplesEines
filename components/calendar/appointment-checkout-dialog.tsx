@@ -157,7 +157,7 @@ export function AppointmentCheckoutDialog({ appointment, open, onOpenChange, onP
           setSplit(true)
           setServerError("")
           setLines([{ method: simpleMethod, amount: checkoutAmountText(dueCents) }])
-        }}>Paiement mixte ou autre moyen</Button> : <div data-checkout-split className="space-y-3 rounded-xl border p-3">
+        }}>Carte cadeau, paiement mixte ou autre moyen</Button> : <div data-checkout-split className="space-y-3 rounded-xl border p-3">
           {lines.map((line, index) => <div key={index} className="grid grid-cols-[minmax(0,1fr)_minmax(5.5rem,0.6fr)_2.75rem] items-end gap-2">
             <div className="col-span-3 min-w-0 space-y-2 min-[420px]:col-span-1">
               <Label htmlFor={`${fieldId}-method-${index}`}>Moyen {index + 1}</Label>
@@ -176,6 +176,8 @@ export function AppointmentCheckoutDialog({ appointment, open, onOpenChange, onP
               disabled={isSaving || lines.length === 1} onClick={() => setLines(current => current.filter((_, position) => position !== index))}>
               <X className="h-4 w-4" aria-hidden="true" />
             </Button>
+            {line.method === "gift_card" && <GiftCardCodeField id={`${fieldId}-gift-${index}`} disabled={isSaving}
+              value={line.gift_card_code || ""} onChange={value => updateLine(index, "gift_card_code", value)} />}
           </div>)}
           <Button variant="outline" disabled={isSaving || lines.length >= 20} onClick={addLine} className="min-h-11 w-full whitespace-normal">
             <Plus className="h-4 w-4" aria-hidden="true" />Ajouter un moyen
@@ -199,4 +201,42 @@ export function AppointmentCheckoutDialog({ appointment, open, onOpenChange, onP
       </DialogFooter>
     </DialogContent>
   </Dialog>
+}
+
+/** Code of the gift card used at the till, with its live balance so the team enters a possible amount. */
+function GiftCardCodeField({ id, value, disabled, onChange }: {
+  id: string
+  value: string
+  disabled?: boolean
+  onChange: (value: string) => void
+}) {
+  const code = value.toUpperCase().replace(/[^A-Z0-9]/g, "")
+  const [state, setState] = useState<{ code: string; text: string; ok: boolean } | null>(null)
+  useEffect(() => {
+    if (code.length < 6) { setState(null); return }
+    let cancelled = false
+    const timer = setTimeout(async () => {
+      try {
+        const response = await fetch(`/api/gift-cards/validate?code=${encodeURIComponent(code)}&history=1`)
+        const card = await response.json().catch(() => ({}))
+        if (cancelled) return
+        if (!response.ok) { setState({ code, text: card.error || "Carte cadeau introuvable.", ok: false }); return }
+        const balance = typeof card.balance_cents === "number" ? card.balance_cents : 0
+        const text = card.status === "cancelled" ? "Carte annulée."
+          : balance <= 0 ? "Carte entièrement utilisée (solde 0 €)."
+          : `${card.label || "Carte cadeau"} · solde ${checkoutEuros(balance)} €`
+        setState({ code, text, ok: card.status !== "cancelled" && balance > 0 })
+      } catch {
+        if (!cancelled) setState({ code, text: "Vérification impossible, réessayez.", ok: false })
+      }
+    }, 350)
+    return () => { cancelled = true; clearTimeout(timer) }
+  }, [code])
+
+  return <div className="col-span-3 min-w-0 space-y-1.5">
+    <Label htmlFor={id}>Code de la carte cadeau</Label>
+    <Input id={id} disabled={disabled} autoComplete="off" placeholder="ABCD-EFGH-IJKL" className="h-11 font-mono uppercase"
+      value={value} aria-invalid={code.length > 0 && code.length < 6} onChange={event => onChange(event.target.value.toUpperCase())} />
+    {state && state.code === code && <p className={`text-xs ${state.ok ? "text-muted-foreground" : "text-destructive"}`}>{state.text}</p>}
+  </div>
 }

@@ -89,7 +89,7 @@ async function main() {
   const retry=ui.find('Valider l’encaissement · 15,00 €').props.onClick()
   assert.equal(ui.state.calls.length,2,'A rejected request unlocks the form')
   ui.state.calls[1].resolve({ok:true,json:async()=>({...part,payment_status:'paid'})});await retry
-  ui=mount(part);ui.find('Paiement mixte ou autre moyen').props.onClick();ui.render()
+  ui=mount(part);ui.find('Carte cadeau, paiement mixte ou autre moyen').props.onClick();ui.render()
   ui.nodes().find(node=>node.props?.inputMode==='decimal').props.onChange({target:{value:'10,01'}});ui.render()
   assert(ui.text().includes('Il reste 4,99 € à répartir.'))
   ui.find('Ajouter un moyen').props.onClick();ui.render()

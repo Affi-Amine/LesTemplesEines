@@ -45,7 +45,11 @@ type ValidatedGiftCard = {
   id: string
   code: string
   amount_cents: number
-  service_id: string
+  /** Absent on an older server. */
+  balance_cents?: number
+  /** False for a free-amount card or a partly used one: its balance pays any prestation. */
+  covers_service?: boolean
+  service_id: string | null
   service?: {
     id: string
     name: string
@@ -309,11 +313,17 @@ function QuickCreateSession({
     staleTime: 10 * 1000,
   })
 
+  // A balance card pays any prestation (what it does not cover is paid at the till);
+  // a prestation card books its own prestation.
+  const giftCardIsBalance = validatedGiftCard?.covers_service === false
   const giftCardMatchesService = Boolean(
     validatedGiftCard &&
       primaryServiceId &&
-      validatedGiftCard.service_id === primaryServiceId
+      (giftCardIsBalance || validatedGiftCard.service_id === primaryServiceId)
   )
+  const giftCardBalanceText = validatedGiftCard
+    ? `${(((typeof validatedGiftCard.balance_cents === "number" ? validatedGiftCard.balance_cents : validatedGiftCard.amount_cents)) / 100).toFixed(2).replace(".", ",")} €`
+    : ""
 
   const updatePaymentMethod = (payment_method: QuickPaymentMethod) => {
     setForm((current) => ({
@@ -637,14 +647,16 @@ function QuickCreateSession({
                       <p className="text-xs text-muted-foreground">Vérification de la carte...</p>
                     ) : validatedGiftCard ? (
                       <p className={giftCardMatchesService ? "text-xs text-green-700" : "text-xs text-destructive"}>
-                        {giftCardMatchesService
-                          ? `Carte valide pour ${validatedGiftCard.service?.name || "cette prestation"}.`
-                          : `Carte valide, mais prévue pour ${validatedGiftCard.service?.name || "une autre prestation"}.`}
+                        {giftCardIsBalance
+                          ? `Solde disponible : ${giftCardBalanceText}. Il est déduit du prix ; le reste s'encaisse en salon.`
+                          : giftCardMatchesService
+                            ? `Carte valide pour ${validatedGiftCard.service?.name || "cette prestation"}.`
+                            : `Carte valide, mais prévue pour ${validatedGiftCard.service?.name || "une autre prestation"}.`}
                       </p>
                     ) : giftCardHasError ? (
-                      <p className="text-xs text-destructive">Carte cadeau introuvable ou déjà utilisée.</p>
+                      <p className="text-xs text-destructive">Carte cadeau introuvable ou entièrement utilisée.</p>
                     ) : (
-                      <p className="text-xs text-muted-foreground">Le rendez-vous sera créé et la carte sera marquée comme utilisée.</p>
+                      <p className="text-xs text-muted-foreground">Le rendez-vous sera créé et le prix déduit du solde de la carte.</p>
                     )}
                   </div>
                 ) : null}

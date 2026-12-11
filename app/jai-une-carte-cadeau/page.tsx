@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { Navbar } from "@/components/navbar"
 import { Footer } from "@/components/footer"
@@ -17,16 +17,38 @@ import { ClientDataSchema } from "@/lib/appointments/client-data"
 import { formatInTimeZone } from "date-fns-tz"
 import { fetchAPI } from "@/lib/api/client"
 import { formatGiftCardCode } from "@/lib/gift-cards"
+import { formatEuros } from "@/lib/gift-card-addons"
+import { useServices } from "@/lib/hooks/use-services"
+import { ServiceCatalog } from "@/components/service-catalog"
+import { GiftCardMovements, type GiftCardMovementView } from "@/components/gift/gift-card-movements"
 import { CheckCircle2, Gift } from "lucide-react"
 import { toast } from "sonner"
 
-type GiftCardStep = "salon" | "time" | "info"
+type GiftCardStep = "service" | "salon" | "time" | "info"
+
+type BookableService = {
+  id: string
+  name: string
+  description?: string | null
+  duration_minutes: number
+  price_cents: number
+  required_staff_count?: number
+  salons?: Array<{ id: string; name: string; slug: string; city: string; address?: string | null; phone?: string | null }>
+}
 
 type GiftCardValidationResponse = {
   id: string
   code: string
   status: "active" | "used" | "cancelled"
-  service_id: string
+  kind?: "service" | "amount"
+  label?: string
+  amount_cents: number
+  /** Absent from an older server: the card is then worth its full value. */
+  balance_cents?: number
+  /** True when the card books its own prestation; otherwise its balance pays any soin. */
+  covers_service?: boolean
+  movements?: GiftCardMovementView[]
+  service_id: string | null
   service: {
     id: string
     name: string
@@ -64,19 +86,37 @@ export default function RedeemGiftCardPage() {
     notes: "",
   })
 
-  const requiredStaffCount = giftCard?.service?.required_staff_count || 1
+  // A card worth a prestation books it; a card with a balance (free amount, or
+  // a prestation card already partly used) pays the soin the client picks.
+  const balance = giftCard ? (typeof giftCard.balance_cents === "number" ? giftCard.balance_cents : giftCard.amount_cents) : 0
+  const usable = Boolean(giftCard && giftCard.status !== "cancelled" && balance > 0)
+  const valueMode = Boolean(giftCard && usable && giftCard.covers_service === false)
+  const { data: catalogue } = useServices(undefined, valueMode)
+  const [chosenServiceId, setChosenServiceId] = useState("")
+  const bookService: BookableService | null = useMemo(() => {
+    if (!giftCard || !usable) return null
+    if (!valueMode) return giftCard.service
+    return ((catalogue || []) as unknown as BookableService[]).find((service) => service.id === chosenServiceId) || null
+  }, [giftCard, usable, valueMode, catalogue, chosenServiceId])
+  const coveredCents = bookService ? (valueMode ? Math.min(balance, bookService.price_cents) : bookService.price_cents) : 0
+  const remainingCents = bookService ? Math.max(0, bookService.price_cents - coveredCents) : 0
+
+  const requiredStaffCount = bookService?.required_staff_count || 1
   const isMultiStaff = requiredStaffCount > 1
   const schedule = useAppointmentSchedule({
-    salonId: selectedSalonId, serviceId: giftCard?.service_id || "", date: selectedDate,
-    requiredStaff: requiredStaffCount, durationMinutes: giftCard?.service?.duration_minutes || 0,
-  }, Boolean(giftCard && selectedSalonId))
+    salonId: selectedSalonId, serviceId: bookService?.id || "", date: selectedDate,
+    requiredStaff: requiredStaffCount, durationMinutes: bookService?.duration_minutes || 0,
+  }, Boolean(bookService && selectedSalonId))
   const selectedSlot = schedule.slot
-  const compatibleSalons = giftCard?.service?.salons || []
+  const compatibleSalons = bookService?.salons || []
   const selectedSalon = compatibleSalons.find(salon => salon.id === selectedSalonId)
   const selectedStaffNames = schedule.staff.filter(member => schedule.staffIds.includes(member.id))
     .map(member => member.first_name + " " + member.last_name).join(", ")
-  const stepLabels = ["Choisir un temple", "Créneau et praticiens", "Vos informations"]
-  const stepIndex = ["salon", "time", "info"].indexOf(step) + 1
+  const steps: GiftCardStep[] = valueMode ? ["service", "salon", "time", "info"] : ["salon", "time", "info"]
+  const stepLabels = valueMode
+    ? ["Choisir un soin", "Choisir un temple", "Créneau et praticiens", "Vos informations"]
+    : ["Choisir un temple", "Créneau et praticiens", "Vos informations"]
+  const stepIndex = steps.indexOf(step) + 1
 
   const handleValidateCode = async () => {
     if (!codeInput.trim()) {
@@ -86,13 +126,17 @@ export default function RedeemGiftCardPage() {
 
     setIsCheckingCode(true)
     try {
-      const response = await fetchAPI<GiftCardValidationResponse>(`/gift-cards/validate?code=${encodeURIComponent(codeInput)}`)
+      const response = await fetchAPI<GiftCardValidationResponse>(`/gift-cards/validate?code=${encodeURIComponent(codeInput)}&history=1`)
       schedule.clear()
       setGiftCard(response)
-      setStep("salon")
+      setChosenServiceId("")
+      setStep(response.covers_service === false ? "service" : "salon")
       setSelectedSalonId("")
       setSelectedDate("")
-      toast.success("Carte cadeau valide.")
+      const left = typeof response.balance_cents === "number" ? response.balance_cents : response.amount_cents
+      if (response.status === "cancelled") toast.error("Cette carte cadeau a été annulée.")
+      else if (left <= 0) toast.error("Cette carte cadeau a déjà été entièrement utilisée.")
+      else toast.success("Carte cadeau valide.")
     } catch (error: any) {
       setGiftCard(null)
       toast.error(error.message || "Code cadeau invalide.")
@@ -103,7 +147,7 @@ export default function RedeemGiftCardPage() {
 
   const handleRedeem = async () => {
     if (!schedule.isValid) { setStep("time"); return }
-    if (!giftCard || !selectedSalonId || !selectedSlot || !clientForm.first_name || !clientForm.last_name || !clientForm.phone) {
+    if (!giftCard || !bookService || !selectedSalonId || !selectedSlot || !clientForm.first_name || !clientForm.last_name || !clientForm.phone) {
       toast.error("Complète les informations nécessaires avant de confirmer.")
       return
     }
@@ -122,7 +166,7 @@ export default function RedeemGiftCardPage() {
         body: JSON.stringify({
           code: giftCard.code,
           salon_id: selectedSalonId,
-          service_id: giftCard.service_id,
+          service_id: bookService.id,
           start_time: selection.slot.start,
           staff_ids: staffIds,
           client_requested_staff_ids: selection.requestedStaffIds,
@@ -139,7 +183,7 @@ export default function RedeemGiftCardPage() {
       localStorage.setItem("lastBooking", JSON.stringify({
         reference: response.appointment.id,
         salon: selectedSalon,
-        service: giftCard.service,
+        service: bookService,
         start_time: response.appointment.start_time,
         client: {
           first_name: clientForm.first_name,
@@ -150,7 +194,10 @@ export default function RedeemGiftCardPage() {
         notes: clientForm.notes,
       }))
 
-      toast.success("Rendez-vous confirmé et carte cadeau utilisée.")
+      const rest = response.gift_card?.remaining_to_pay_cents || 0
+      toast.success(rest > 0
+        ? `Rendez-vous confirmé. Reste ${formatEuros(rest)} à régler au salon.`
+        : "Rendez-vous confirmé et réglé avec votre carte cadeau.")
       router.push("/booking-success")
     } catch (error: any) {
       if (error.status === 409) { schedule.clear("Ce créneau vient d’être pris. Vos coordonnées sont conservées."); setStep("time") }
@@ -172,7 +219,7 @@ export default function RedeemGiftCardPage() {
 
   const goToNextStep = () => {
     if (step === "time" && !schedule.isValid) return
-    const steps: GiftCardStep[] = ["salon", "time", "info"]
+    if (step === "service" && !bookService) return
     const currentIndex = steps.indexOf(step)
     if (currentIndex < steps.length - 1) {
       setStep(steps[currentIndex + 1])
@@ -180,7 +227,6 @@ export default function RedeemGiftCardPage() {
   }
 
   const goToPreviousStep = () => {
-    const steps: GiftCardStep[] = ["salon", "time", "info"]
     const currentIndex = steps.indexOf(step)
     if (currentIndex > 0) {
       setStep(steps[currentIndex - 1])
@@ -200,7 +246,7 @@ export default function RedeemGiftCardPage() {
             </span>
             <h1 className="text-4xl md:text-5xl font-serif font-bold">J&apos;ai une carte cadeau</h1>
             <p className="text-muted-foreground max-w-2xl mx-auto">
-              Entre ton code, puis réserve ton soin en suivant le même ordre logique que le parcours classique.
+              Entrez votre code pour consulter le solde de votre carte et réserver votre soin.
             </p>
           </div>
 
@@ -219,9 +265,28 @@ export default function RedeemGiftCardPage() {
             </div>
           </Card>
 
-          {giftCard && giftCard.service && (
+          {giftCard && (
+            <Card className="mx-auto max-w-2xl space-y-4 p-6">
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <p className="text-sm text-muted-foreground">{giftCard.status === "cancelled" ? "Carte annulée" : "Solde disponible"}</p>
+                  <p className="text-3xl font-bold tabular-nums">{formatEuros(giftCard.status === "cancelled" ? 0 : balance)}</p>
+                  <p className="text-sm text-muted-foreground">{giftCard.label || giftCard.service?.name} · {formatGiftCardCode(giftCard.code)}</p>
+                </div>
+                {balance > 0 && balance < giftCard.amount_cents && <p className="text-sm text-muted-foreground">sur {formatEuros(giftCard.amount_cents)} à l&apos;achat</p>}
+              </div>
+              {giftCard.movements && giftCard.movements.length > 0 && (
+                <details className="group">
+                  <summary className="cursor-pointer text-sm font-medium text-primary">Historique des utilisations ({giftCard.movements.length})</summary>
+                  <div className="mt-3"><GiftCardMovements movements={giftCard.movements} amountCents={giftCard.amount_cents} /></div>
+                </details>
+              )}
+            </Card>
+          )}
+
+          {giftCard && usable && (giftCard.service || valueMode) && (
             <div ref={formRef} className="max-w-2xl mx-auto scroll-mt-28">
-              <StepIndicator currentStep={stepIndex} totalSteps={3} stepLabels={stepLabels} />
+              <StepIndicator currentStep={stepIndex} totalSteps={steps.length} stepLabels={stepLabels} />
 
               <Card className="p-6 md:p-8 animate-in fade-in duration-300 space-y-6">
                 <div className="flex items-center gap-2 text-green-700">
@@ -229,14 +294,39 @@ export default function RedeemGiftCardPage() {
                   <span className="font-medium">Carte cadeau valide</span>
                 </div>
 
-                <div className="rounded-lg bg-muted/50 p-4">
-                  <p className="text-sm text-muted-foreground">Prestation associée</p>
-                  <p className="font-semibold text-lg">{giftCard.service.name}</p>
-                  <p className="text-sm text-muted-foreground mt-1">
-                    {giftCard.service.duration_minutes} min • {(giftCard.service.price_cents / 100).toFixed(2)}€
-                  </p>
-                  <p className="text-xs text-muted-foreground mt-2">Code : {formatGiftCardCode(giftCard.code)}</p>
-                </div>
+                {bookService && (
+                  <div className="rounded-lg bg-muted/50 p-4">
+                    <p className="text-sm text-muted-foreground">{valueMode ? "Soin choisi" : "Prestation associée"}</p>
+                    <p className="font-semibold text-lg">{bookService.name}</p>
+                    <p className="text-sm text-muted-foreground mt-1">
+                      {bookService.duration_minutes} min • {formatEuros(bookService.price_cents)}
+                    </p>
+                    {valueMode && (
+                      <p className="mt-2 text-sm">
+                        Payé avec la carte : <strong>{formatEuros(coveredCents)}</strong>
+                        {remainingCents > 0 ? <> · reste <strong>{formatEuros(remainingCents)}</strong> à régler au salon (carte bancaire ou autre)</> : null}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {step === "service" && (
+                  <>
+                    <div>
+                      <h2 className="text-2xl font-semibold mb-2">Choisir un soin</h2>
+                      <p className="text-muted-foreground mb-6">Votre solde de {formatEuros(balance)} est déduit du prix. Si le soin coûte plus, le reste se règle au salon.</p>
+                      <ServiceCatalog
+                        services={(catalogue || []) as any}
+                        selectedServiceId={chosenServiceId}
+                        onSelectService={(id: string) => { setChosenServiceId(id); setSelectedSalonId(""); setSelectedDate(""); schedule.clear() }}
+                        compact
+                      />
+                    </div>
+                    <div className="flex justify-end">
+                      <Button onClick={goToNextStep} disabled={!bookService}>Suivant</Button>
+                    </div>
+                  </>
+                )}
 
                 {step === "salon" && (
                   <>
@@ -261,7 +351,8 @@ export default function RedeemGiftCardPage() {
                         </div>
                       </RadioGroup>
                     </div>
-                    <div className="flex justify-end">
+                    <div className={`flex ${valueMode ? "justify-between" : "justify-end"}`}>
+                      {valueMode && <Button variant="outline" onClick={goToPreviousStep}>Retour</Button>}
                       <Button onClick={goToNextStep} disabled={!selectedSalonId}>Suivant</Button>
                     </div>
                   </>
@@ -308,12 +399,13 @@ export default function RedeemGiftCardPage() {
                       <Textarea id="notes" rows={4} value={clientForm.notes} onChange={(e) => setClientForm({ ...clientForm, notes: e.target.value })} />
                     </div>
                     <div className="rounded-lg bg-muted/50 p-4 text-sm space-y-1">
-                      <p><strong>Prestation:</strong> {giftCard.service.name}</p>
+                      <p><strong>Prestation:</strong> {bookService?.name}</p>
                       <p><strong>Salon:</strong> {selectedSalon?.name || "Aucun"}</p>
                       <p><strong>Praticien{isMultiStaff ? "s" : ""}:</strong> {selectedStaffNames || "Aucun"}</p>
                       <p><strong>Date:</strong> {selectedDate ? new Date(`${selectedDate}T00:00:00`).toLocaleDateString("fr-FR") : "Aucune"}</p>
                       <p><strong>Heure:</strong> {selectedSlot ? formatInTimeZone(selectedSlot.start, "Europe/Paris", "HH:mm") : "Aucune"}</p>
-                      <p><strong>Carte cadeau:</strong> {formatGiftCardCode(giftCard.code)}</p>
+                      <p><strong>Carte cadeau:</strong> {formatGiftCardCode(giftCard.code)} — {formatEuros(coveredCents)} déduits</p>
+                      {remainingCents > 0 && <p><strong>Reste à régler au salon:</strong> {formatEuros(remainingCents)}</p>}
                     </div>
                     <div className="flex justify-between">
                       <Button variant="outline" onClick={goToPreviousStep}>Retour</Button>

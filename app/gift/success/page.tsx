@@ -26,12 +26,16 @@ type GiftCheckoutStatus = {
     recipient_name: string | null
     personal_message: string | null
     service_id: string | null
+    kind?: "service" | "amount"
+    amount_cents?: number
     addon?: {
       name: string
       quantity: number
       price_cents: number
       delivery_fee_cents: number
       requires_shipping: boolean
+      reception?: "shipping" | "pickup"
+      pickup_salon?: { name: string; city?: string | null } | null
       shipping?: { name: string; line1: string; line2?: string | null; postal_code: string; city: string; country: string } | null
     } | null
   } | null
@@ -118,11 +122,21 @@ function GiftSuccessContent() {
 
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="rounded-2xl border border-primary/10 bg-background/35 p-4">
-                    <p className="text-sm text-muted-foreground">Prestation</p>
-                    <p className="mt-1 break-words font-semibold">{service?.name || "En cours de récupération"}</p>
-                    <p className="mt-1 text-sm text-muted-foreground">
-                      {service?.duration_minutes ? `${service.duration_minutes} min` : "Durée à confirmer"}
-                    </p>
+                    {data?.payload?.kind === "amount" ? (
+                      <>
+                        <p className="text-sm text-muted-foreground">Montant offert</p>
+                        <p className="mt-1 break-words font-semibold">{formatPrice(data.payload.amount_cents || 0, data.currency)}</p>
+                        <p className="mt-1 text-sm text-muted-foreground">À valoir sur tous nos soins, en une ou plusieurs fois</p>
+                      </>
+                    ) : (
+                      <>
+                        <p className="text-sm text-muted-foreground">Prestation</p>
+                        <p className="mt-1 break-words font-semibold">{service?.name || "En cours de récupération"}</p>
+                        <p className="mt-1 text-sm text-muted-foreground">
+                          {service?.duration_minutes ? `${service.duration_minutes} min` : "Durée à confirmer"}
+                        </p>
+                      </>
+                    )}
                   </div>
                 </div>
 
@@ -159,7 +173,9 @@ function GiftSuccessContent() {
                         Expédié à {data.payload.addon.shipping.name}, {data.payload.addon.shipping.line1}{data.payload.addon.shipping.line2 ? `, ${data.payload.addon.shipping.line2}` : ""}, {data.payload.addon.shipping.postal_code} {data.payload.addon.shipping.city}. Le salon vous prévient de l&apos;envoi.
                       </p>
                     ) : (
-                      <p className="mt-2 text-sm text-muted-foreground">À retirer au salon : présentez l&apos;email de confirmation à l&apos;accueil.</p>
+                      <p className="mt-2 text-sm text-muted-foreground">
+                        À retirer gratuitement {data.payload.addon.pickup_salon ? <>au <strong>{data.payload.addon.pickup_salon.name}{data.payload.addon.pickup_salon.city ? `, ${data.payload.addon.pickup_salon.city}` : ""}</strong></> : "au salon"} : présentez l&apos;email de confirmation à l&apos;accueil. Le salon est prévenu.
+                      </p>
                     )}
                   </div>
                 )}

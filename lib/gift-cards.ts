@@ -47,3 +47,45 @@ export function getBaseUrl(fallbackOrigin?: string) {
 
   return baseUrl.replace(/\/+$/, "")
 }
+
+// Free-amount gift cards (salons' request of 04/12/2026): the buyer types the
+// amount, no preset values, 35 € minimum. The recipient spends it on any
+// prestation, in one or several visits, until the balance reaches 0 €.
+export const GIFT_CARD_MIN_AMOUNT_CENTS = 3500
+export const GIFT_CARD_MAX_AMOUNT_CENTS = 100000
+
+export type GiftCardKind = "service" | "amount"
+
+/** Reads a euro amount typed by the buyer ("80", "80,50"); null when it is not a valid amount. */
+export function parseGiftCardAmountCents(text: string): number | null {
+  const value = (text || "").trim().replace(/\s|€/g, "")
+  if (!/^\d+(?:[.,]\d{1,2})?$/.test(value)) return null
+  const [whole, decimals = ""] = value.replace(",", ".").split(".")
+  const cents = Number(whole) * 100 + Number(decimals.padEnd(2, "0"))
+  return Number.isSafeInteger(cents) ? cents : null
+}
+
+export function giftCardAmountError(cents: number | null): string {
+  if (cents === null) return "Saisissez un montant en euros."
+  if (cents < GIFT_CARD_MIN_AMOUNT_CENTS) return `Le montant minimum est de ${GIFT_CARD_MIN_AMOUNT_CENTS / 100} €.`
+  if (cents > GIFT_CARD_MAX_AMOUNT_CENTS) return `Le montant maximum est de ${GIFT_CARD_MAX_AMOUNT_CENTS / 100} €.`
+  return ""
+}
+
+const euros = (cents: number) =>
+  new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", minimumFractionDigits: cents % 100 === 0 ? 0 : 2 }).format(cents / 100)
+
+/** What the card offers, in words: the prestation, or the amount to spend. Used on the card, in emails and lists. */
+export function giftCardLabel(card: { kind?: string | null; amount_cents: number; service?: { name?: string | null } | null; serviceName?: string | null }) {
+  if (card.kind === "amount") return `${euros(card.amount_cents)} à valoir sur nos soins`
+  return card.service?.name || card.serviceName || "Prestation"
+}
+
+/**
+ * Balance of a card as stored, with a fallback for rows read before the
+ * balance migration: an active card is worth its full value, a used one 0.
+ */
+export function giftCardBalanceCents(card: { balance_cents?: number | null; amount_cents: number; status?: string | null; used_at?: string | null }) {
+  if (typeof card.balance_cents === "number") return card.balance_cents
+  return card.status === "active" && !card.used_at ? card.amount_cents : 0
+}

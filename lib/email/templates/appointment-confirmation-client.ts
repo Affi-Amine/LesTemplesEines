@@ -1,5 +1,6 @@
 import { escapeEmailHtml as html } from "../html"
 import { hasOnlineAppointmentPayment, MANAGEMENT_REFUND, MANAGEMENT_STRIPE_REFUND } from "@/lib/appointments/management-policy"
+import { STRIPE_REFUND_BANK_DELAY } from "@/lib/appointments/refund-status"
 function formatDateTime(iso?: string) {
   if (!iso) return ""
   try {
@@ -26,7 +27,7 @@ export function clientAppointmentBookedHtml(appointment: any, managementUrl?: st
   const when = formatDateTime(appointment?.start_time)
   const service = appointment?.service?.name ?? "Massage"
   const staffName = [appointment?.staff?.first_name, appointment?.staff?.last_name].filter(Boolean).join(" ")
-  const refundPolicy = appointment && hasOnlineAppointmentPayment(appointment) ? MANAGEMENT_STRIPE_REFUND : MANAGEMENT_REFUND
+  const refundPolicy = appointment && hasOnlineAppointmentPayment(appointment) ? `${MANAGEMENT_STRIPE_REFUND} ${STRIPE_REFUND_BANK_DELAY}` : MANAGEMENT_REFUND
 
   const notes = appointment?.client_notes ? `<p><strong>Notes:</strong> ${html(appointment.client_notes)}</p>` : ""
 

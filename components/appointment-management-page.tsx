@@ -13,7 +13,7 @@ import { Label } from "@/components/ui/label"
 import { AppointmentPaymentBadge } from "@/components/appointment-payment-badge"
 import { fetchAPI } from "@/lib/api/client"
 import { managementPermission, MANAGEMENT_RULE, MANAGEMENT_REFUND, MANAGEMENT_STRIPE_REFUND, type ManagedAppointment } from "@/lib/appointments/management-policy"
-import { appointmentRefundMessage } from "@/lib/appointments/refund-status"
+import { appointmentRefundMessage, STRIPE_REFUND_BANK_DELAY } from "@/lib/appointments/refund-status"
 import { isScheduleDate } from "@/lib/calendar/working-periods"
 import { getStatusLabel } from "@/lib/utils"
 import { toast } from "sonner"
@@ -68,7 +68,8 @@ export function AppointmentManagementPage() {
   const permission = booking ? managementPermission(booking, new Date(now)) : { allowed: false, reason: "" }
   const allowed = Boolean(booking?.permission.allowed && permission.allowed && !bookingQuery.isError)
   const paid = booking?.payment_status === "paid" || booking?.payment_status === "partial"
-  const refundPolicy = paid ? allowed && booking?.online_payment ? MANAGEMENT_STRIPE_REFUND : MANAGEMENT_REFUND : null
+  const canRefundOnline = allowed && Boolean(booking?.online_payment)
+  const refundPolicy = paid ? canRefundOnline ? MANAGEMENT_STRIPE_REFUND : MANAGEMENT_REFUND : null
   const slotsQuery = useQuery({
     queryKey: ["managed-slots", id, booking?.version, date], enabled: allowed && mode === "reschedule" && isScheduleDate(date) && !busy,
     queryFn: ({ signal }) => fetchAPI<{ available_slots: Slot[] }>(`/booking-management/availability?appointment_id=${id}&date=${date}`, { signal, cache: "no-store" }),
@@ -123,14 +124,15 @@ export function AppointmentManagementPage() {
             <p className="flex items-start gap-2"><MapPin className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" /><span>{booking.salon.name}<br /><span className="text-muted-foreground">{booking.salon.address} {booking.salon.city}</span></span></p>
           </div>
         </Card>
-        {booking.refund && <section aria-label="Remboursement" className="rounded-xl border bg-card p-4 text-sm leading-6">
+        {booking.refund && <section aria-label="Remboursement" className="space-y-1 rounded-xl border bg-card p-4 text-sm leading-6">
           <p className="font-semibold">Remboursement</p>
           <p role="status">{appointmentRefundMessage(booking.refund)}</p>
+          {booking.refund.status === "succeeded" && <p className="text-muted-foreground">{STRIPE_REFUND_BANK_DELAY}</p>}
         </section>}
         <section className="space-y-2 rounded-xl border bg-muted/20 p-4 text-sm leading-6" aria-label="Conditions de modification">
           <p>{MANAGEMENT_RULE}</p>
           {(!allowed && !bookingQuery.isError) && <p className="font-semibold">{permission.reason || booking.permission.reason}</p>}
-          {!booking.refund && refundPolicy && <p>{refundPolicy}</p>}
+          {!booking.refund && mode !== "cancel" && refundPolicy && <p>{refundPolicy}</p>}
         </section>
         <fieldset disabled={busy} className="min-w-0 space-y-4">
           {allowed && mode === "view" && <div className="grid gap-3 sm:grid-cols-2">
@@ -140,6 +142,7 @@ export function AppointmentManagementPage() {
           {allowed && mode === "cancel" && <Card className="space-y-4 p-5">
             <h2 className="text-lg font-semibold">Confirmer l’annulation ?</h2><p className="text-sm leading-6">Votre rendez-vous du {when(booking.start_time)} sera annulé et le créneau sera libéré.</p>
             {refundPolicy && <p className="text-sm leading-6">{refundPolicy}</p>}
+            {canRefundOnline && <p className="text-sm leading-6 text-muted-foreground">{STRIPE_REFUND_BANK_DELAY}</p>}
             <div className="grid gap-2 sm:grid-cols-2"><Button variant="outline" onClick={() => setMode("view")}>Garder mon rendez-vous</Button><Button variant="destructive" onClick={() => void change("cancel")}>{busy ? "Annulation…" : "Confirmer l’annulation"}</Button></div>
           </Card>}
           {allowed && mode === "reschedule" && <Card className="space-y-4 p-5">

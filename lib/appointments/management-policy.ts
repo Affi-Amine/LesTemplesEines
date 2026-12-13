@@ -5,7 +5,7 @@ export const MANAGEMENT_TIMEZONE = "Europe/Paris"
 export const MANAGEMENT_RULE = "Modification et annulation possibles jusqu’à la veille à 23 h 59, heure de Paris."
 export const MANAGEMENT_DAY_BLOCKED = "Pour modifier ou annuler votre rendez-vous aujourd’hui, contactez directement le salon."
 export const MANAGEMENT_REFUND = "Pour toute demande de remboursement, veuillez contacter le salon."
-export const MANAGEMENT_STRIPE_REFUND = "Si vous annulez en ligne dans le délai indiqué, votre paiement en ligne sera remboursé sur le moyen de paiement d’origine."
+export const MANAGEMENT_STRIPE_REFUND = "Si vous annulez en ligne avant la date limite, nous lançons automatiquement le remboursement sur le moyen de paiement d’origine. Suivez son état dans « Gérer mon rendez-vous »."
 
 export function hasOnlineAppointmentPayment(appointment: { payment_status?: string | null; payment_method?: string | null; stripe_checkout_session_id?: string | null; stripe_payment_intent_id?: string | null }) {
   return (appointment.payment_status === "paid" || appointment.payment_status === "partial")

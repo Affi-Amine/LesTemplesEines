@@ -9,6 +9,8 @@ export interface AppointmentRefundSummary {
 
 const euro = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" })
 
+export const STRIPE_REFUND_BANK_DELAY = "Après confirmation par Stripe, comptez généralement 5 à 10 jours ouvrés pour voir le remboursement sur votre relevé, selon votre banque."
+
 export function formatRefundAmount(cents: number) {
   return euro.format(cents / 100)
 }

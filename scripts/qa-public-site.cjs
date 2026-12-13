@@ -39,6 +39,29 @@ async function checkGrid(page, width, slider = false) {
   }
 }
 
+async function checkMobileSelection(page, bookingPath) {
+  await page.setViewportSize({ width: 375, height: 667 })
+  await page.goto(new URL(bookingPath, base).href, { waitUntil: "domcontentloaded" })
+  const lastCategory = page.locator("#additional-service-catalog .service-catalog > section").last()
+  const summary = page.getByRole("region", { name: "Prestations choisies" })
+  for (const count of [1, 2]) {
+    if (count === 2) await page.getByRole("button", { name: "Ajouter une prestation à la suite" }).tap()
+    const toggle = lastCategory.locator("button[aria-expanded]")
+    if (await toggle.getAttribute("aria-expanded") === "false") await toggle.tap()
+    await lastCategory.locator("ul button").last().tap()
+    await summary.locator("li").nth(count - 1).waitFor()
+    await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Prestations choisies")
+    const box = await summary.boundingBox()
+    const header = await page.locator(".site-header").boundingBox()
+    assert(box.y >= header.height && box.y < 667, "Selection hidden after the catalogue collapsed")
+  }
+  const next = page.getByRole("button", { name: "Suivant", exact: true })
+  const box = await next.boundingBox()
+  assert(box.y >= 0 && box.y + box.height <= 667, "Next step is out of view")
+  await next.tap()
+  await page.locator("#appointment-schedule-date").waitFor()
+}
+
 async function run() {
   const browser = await chromium.launch({ channel: process.argv[3] })
   try {
@@ -53,6 +76,12 @@ async function run() {
     assert.deepEqual(await page.locator(".hero-actions a").evaluateAll(links => links.map(link => link.pathname)),
       ["/book", "/gift", "/forfaits"])
     assert.equal(await page.locator("main").evaluate(el => getComputedStyle(el).colorScheme), "dark")
+    for (const [width, height] of [[320, 568], [360, 640], [375, 667], [390, 844]]) {
+      await page.setViewportSize({ width, height })
+      await page.evaluate(() => document.fonts.ready)
+      const bottom = await page.locator(".hero-actions").evaluate(el => el.getBoundingClientRect().bottom)
+      assert(bottom <= height, "Home actions cut off at " + width + "x" + height)
+    }
     for (const width of widths) await checkGrid(page, width, true)
     const salons = await page.locator(".salon-grid article").evaluateAll(cards => cards.map(card => ({
       name: card.querySelector("h3").textContent,
@@ -104,8 +133,9 @@ async function run() {
       checked++
     }
     assert(checked > 0, "A gallery with at least two images is required")
+    await checkMobileSelection(page, salons[0].book)
     assert.deepEqual(errors, [])
-    console.log("PASS", salons.length, "salons,", checked, "galleries, dark theme, controls, carousel and grid at seven widths")
+    console.log("PASS", salons.length, "salons,", checked, "galleries, dark theme, carousel, grid, home actions and two-service mobile booking")
   } finally {
     await browser.close()
   }

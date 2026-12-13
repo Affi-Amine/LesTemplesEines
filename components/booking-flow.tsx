@@ -78,6 +78,7 @@ export function BookingFlow({ initialSalon, locale = "fr" }: BookingFlowProps) {
   const router = useRouter()
   const searchParams = useSearchParams()
   const containerRef = useRef<HTMLDivElement | null>(null)
+  const selectionRef = useRef<HTMLElement | null>(null)
   const [step, setStep] = useState<BookingStep>(initialSalon ? "service" : "salon")
   const previousStep = useRef(step)
   const [data, setData] = useState<BookingData>({
@@ -278,6 +279,20 @@ export function BookingFlow({ initialSalon, locale = "fr" }: BookingFlowProps) {
     const top = window.scrollY + containerRef.current.getBoundingClientRect().top - 96
     window.scrollTo({ top: Math.max(top, 0), behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" })
   }, [step])
+
+  useEffect(() => {
+    // Choosing a service collapses the catalogue, sometimes leaving the viewport at the footer.
+    const selection = selectionRef.current
+    if (!selection || !data.serviceIds.length) return
+    selection.focus({ preventScroll: true })
+    const { top, bottom } = selection.getBoundingClientRect()
+    if (top < 96 || bottom + 96 > window.innerHeight) {
+      selection.scrollIntoView({
+        block: "start",
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+      })
+    }
+  }, [data.serviceIds])
 
   const handleNext = () => {
     if (step === "time" && !schedule.isValid) return
@@ -530,7 +545,8 @@ export function BookingFlow({ initialSalon, locale = "fr" }: BookingFlowProps) {
             </div>
           ) : null}
 
-          {currentService && <section aria-label="Prestations choisies" className="mb-4 space-y-4 rounded-xl border border-primary/30 bg-primary/8 p-4">
+          {currentService && <section ref={selectionRef} tabIndex={-1} aria-label="Prestations choisies"
+            className="mb-4 scroll-mt-28 space-y-4 rounded-xl border border-primary/30 bg-primary/8 p-4 focus-visible:outline-primary">
             <h3 className="font-semibold">Votre rendez-vous</h3>
             <ol className="space-y-3">
               {selectedServices.map((service, index) => <li key={service.id} className="flex min-w-0 items-start gap-3">

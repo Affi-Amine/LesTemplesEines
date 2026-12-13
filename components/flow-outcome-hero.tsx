@@ -15,16 +15,16 @@ const iconMap: Record<FlowOutcomeStatus, LucideIcon> = {
 
 const styles = {
   success: {
-    ring: "border-emerald-400/20 bg-emerald-500/10 text-emerald-800",
+    ring: "border-emerald-400/20 bg-emerald-500/10 text-emerald-200",
     iconWrap: "border-emerald-400/20 bg-emerald-500/12",
-    icon: "text-emerald-800",
-    eyebrow: "text-emerald-800",
+    icon: "text-emerald-200",
+    eyebrow: "text-emerald-200",
   },
   pending: {
-    ring: "border-amber-300/20 bg-amber-500/10 text-amber-800",
+    ring: "border-amber-300/20 bg-amber-500/10 text-amber-200",
     iconWrap: "border-amber-300/20 bg-amber-500/12",
-    icon: "text-amber-800",
-    eyebrow: "text-amber-800",
+    icon: "text-amber-200",
+    eyebrow: "text-amber-200",
   },
   error: {
     ring: "border-destructive/20 bg-destructive/10 text-foreground",

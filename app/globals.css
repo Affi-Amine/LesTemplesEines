@@ -3,6 +3,7 @@
 @import "./appointment-colors.css";
 @import "./planning-layout.css";
 @import "./site.css";
+@import "./site-motion.css";
 
 @custom-variant dark (&:is(.dark *));
 

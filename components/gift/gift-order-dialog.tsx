@@ -108,7 +108,7 @@ export function GiftOrderDialog({ open, onOpenChange, giftLabel, giftCents, addo
       <DialogContent className="temples-site max-h-[92dvh] overflow-y-auto p-4 sm:max-w-xl sm:p-6">
         <DialogHeader className="text-left">
           <p className="text-xs font-medium uppercase tracking-[0.18em] text-primary">Étape {stepNumber} sur {stepCount}</p>
-          <DialogTitle className="font-serif text-xl sm:text-2xl">
+          <DialogTitle className="temples-display text-2xl sm:text-3xl">
             {step === "format" ? "Choisissez le format" : step === "reception" ? "Mode de réception" : "Récapitulatif"}
           </DialogTitle>
           <DialogDescription>

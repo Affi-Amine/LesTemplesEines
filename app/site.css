@@ -1,33 +1,34 @@
 @layer components {
   .temples-site {
-    color-scheme: light;
-    --background: #f9f6ef;
-    --foreground: #2b211b;
-    --card: #fffdf9;
+    color-scheme: dark;
+    --background: #100d0b;
+    --foreground: #f8f2e9;
+    --card: #1d1814;
     --card-foreground: var(--foreground);
-    --muted: #eee8dd;
-    --muted-foreground: #6b6056;
-    --primary: #78512b;
-    --primary-foreground: #fffaf0;
-    --secondary: #e8dfd0;
-    --secondary-foreground: #35281e;
-    --accent: #eee5d6;
-    --accent-foreground: #432d1b;
-    --input: #d3c7b5;
-    --border: #dfd6c9;
-    --ring: #94703f;
-    --destructive: #b12d1f;
+    --muted: #2c241d;
+    --muted-foreground: #c6baac;
+    --primary: #dfbc81;
+    --primary-foreground: #211609;
+    --secondary: #32271d;
+    --secondary-foreground: var(--foreground);
+    --accent: #382d22;
+    --accent-foreground: #ffdfa8;
+    --input: #75634c;
+    --border: #dfbc813d;
+    --ring: #efc98b;
+    --destructive: #ff9386;
     background: var(--background);
     color: var(--foreground);
   }
 
   main.temples-site {
     min-height: 100svh;
+    background-image: radial-gradient(ellipse at 50% 0, #c18b3b0f, transparent 46rem);
   }
 
   .temples-dark {
     color-scheme: dark;
-    --background: #191510;
+    --background: #17120e;
     --foreground: #fffaf2;
     --muted-foreground: #d1c7bb;
     --primary: #e4c38b;
@@ -98,8 +99,8 @@
     min-height: 3.125rem;
     padding: .8rem 1.6rem;
     border-radius: .45rem;
-    background: var(--foreground);
-    color: var(--background);
+    background: var(--primary);
+    color: var(--primary-foreground);
     font-weight: 550;
     font-size: .9375rem;
     line-height: 1.35;
@@ -108,22 +109,12 @@
   }
 
   .site-action:hover {
-    background: #593f2b;
-  }
-
-  .temples-dark .site-action {
-    background: var(--primary);
-    color: var(--primary-foreground);
-  }
-
-  .temples-dark .site-action:hover {
     background: #f2d5a5;
   }
 
-  .site-action.secondary,
-  .temples-dark .site-action.secondary {
-    background: transparent;
-    border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
+  .site-action.secondary {
+    background: #140f0b52;
+    border: 1px solid color-mix(in srgb, var(--primary) 55%, transparent);
     color: var(--foreground);
   }
 
@@ -149,7 +140,7 @@
   }
 
   .temples-site :where(a, button, summary):focus-visible {
-    outline: 2px solid currentColor;
+    outline: 2px solid var(--ring);
     outline-offset: 3px;
   }
 
@@ -205,6 +196,48 @@
     text-wrap: pretty;
   }
 
+  .hero-actions {
+    display: grid;
+    gap: .7rem;
+    grid-template-columns: repeat(3, 1fr);
+    max-width: 34rem;
+  }
+
+  .hero-actions .site-action {
+    padding-inline: .5rem;
+    gap: .5rem;
+  }
+
+  @media (max-width: 959px) {
+    .hero-actions {
+      max-width: 26rem;
+      grid-template-columns: repeat(2, 1fr);
+    }
+
+    .hero-actions > :first-child {
+      grid-column: 1 / -1;
+    }
+  }
+
+  @media (max-width: 767px) {
+    .hero-actions {
+      margin-inline: auto;
+    }
+  }
+
+  @media (max-width: 389px) {
+    .hero-actions > .secondary {
+      font-size: .85rem;
+      gap: .35rem;
+    }
+  }
+
+  @media (max-width: 355px) {
+    .hero-actions > .secondary svg {
+      display: none;
+    }
+  }
+
   .salon-grid {
     display: flex;
     justify-content: center;
@@ -216,6 +249,116 @@
 
   .salon-grid > article {
     width: calc((100% - (var(--columns) - 1) * var(--card-gap)) / var(--columns));
+  }
+
+  .salon-viewport {
+    /* The track and its slides need a common origin when Embla remeasures. */
+    position: relative;
+    overflow: hidden;
+    padding-block: .4rem;
+  }
+
+  .salon-viewport .salon-grid {
+    position: relative;
+    flex-wrap: nowrap;
+    justify-content: start;
+    touch-action: pan-y pinch-zoom;
+  }
+
+  .salon-viewport article {
+    flex-shrink: 0;
+  }
+
+  .salon-viewport[data-ready="false"] {
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+  }
+
+  .salon-viewport[data-ready="false"] .salon-grid {
+    touch-action: auto;
+  }
+
+  .salon-viewport[data-ready="false"] article {
+    scroll-snap-align: start;
+  }
+
+  .salon-controls, .salon-markers {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .salon-controls {
+    min-height: 44px;
+    margin-top: 1.1rem;
+    gap: clamp(.25rem, 1.6vw, 1rem);
+  }
+
+  .salon-count {
+    width: 44px;
+    color: var(--primary);
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    font-size: .73rem;
+    white-space: nowrap;
+  }
+
+  @media (max-width: 371px) {
+    .salon-count { display: none; }
+  }
+
+  .salon-play {
+    position: relative;
+    background: var(--accent);
+  }
+
+  .salon-controls button {
+    display: grid;
+    place-items: center;
+    height: 44px;
+    color: var(--primary);
+  }
+
+  .salon-arrow, .salon-play {
+    width: 44px;
+    flex: none;
+    border-radius: 50%;
+  }
+
+  .salon-arrow {
+    border: 1px solid color-mix(in srgb, var(--primary) 55%, transparent);
+  }
+
+  .salon-arrow:hover, .salon-play:hover {
+    color: var(--primary-foreground);
+    background: var(--primary);
+  }
+
+  .salon-markers button {
+    width: clamp(24px, 3vw, 30px);
+  }
+
+  .salon-markers span {
+    display: block;
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: currentColor;
+    opacity: .4;
+  }
+
+  .salon-markers button:hover span, .salon-markers [aria-current] span {
+    opacity: 1;
+  }
+
+  .salon-markers [aria-current] span {
+    width: 19px;
+  }
+
+  @media (max-width: 355px) {
+    .salon-controls {
+      gap: 2px;
+    }
   }
 
   .gallery-strip {
@@ -288,14 +431,19 @@
       display: none;
     }
 
-    .temples-hero .site-action {
-      padding-inline: 1rem;
-    }
   }
 
   @media (max-width: 639px) {
     .site-width {
       width: calc(100% - 2.25rem);
+    }
+
+    #salons {
+      padding-block: 2.5rem 2rem;
+    }
+
+    #salons .site-heading {
+      font-size: clamp(2rem, 10vw, 2.5rem);
     }
 
     .site-kicker {
@@ -316,7 +464,7 @@
 }
 
 .temples-site :where([data-slot="input"], textarea) {
-  background-color: var(--card);
+  background-color: #120f0c;
 }
 
 .temples-site :where([data-slot="input"], textarea):not(:focus-visible) {
@@ -326,12 +474,4 @@
 .temples-site [data-slot="card"] {
   box-shadow: none;
   backdrop-filter: none;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .temples-site *, .temples-site *::before, .temples-site *::after {
-    scroll-behavior: auto;
-    transition-duration: 0s;
-    animation-duration: 0s;
-  }
 }

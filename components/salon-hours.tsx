@@ -30,7 +30,7 @@ export function TodayHours({ hours }: HoursProps) {
   const open = time >= today.open && time < today.close
   return (
     <span className="inline-flex items-center gap-2">
-      <span className={`size-1.5 rounded-full ${open ? "bg-[#517858]" : "bg-muted-foreground"}`} />
+      <span className={`size-1.5 rounded-full ${open ? "bg-[#95cd9a]" : "bg-muted-foreground"}`} />
       {open ? `Ouvert jusqu’à ${today.close}` : time < today.open ? `Ouverture à ${today.open}` : "Fermé pour aujourd’hui"}
     </span>
   )

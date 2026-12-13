@@ -285,8 +285,8 @@ export default function RedeemGiftCardPage() {
             <div ref={formRef} className="max-w-2xl mx-auto scroll-mt-28">
               <StepIndicator currentStep={stepIndex} totalSteps={steps.length} stepLabels={stepLabels} />
 
-              <Card className="p-6 md:p-8 animate-in fade-in duration-300 space-y-6">
-                <div className="flex items-center gap-2 text-green-700">
+              <Card key={step} className="booking-panel gap-5 p-5 md:p-8">
+                <div className="flex items-center gap-2 text-green-200">
                   <CheckCircle2 className="w-5 h-5" />
                   <span className="font-medium">Carte cadeau valide</span>
                 </div>

@@ -92,7 +92,7 @@ export default function MesForfaitsPage() {
                         Statut paiement : {getClientPackPaymentStatusLabel(clientPack.payment_status)}
                       </p>
                       {!canUseClientPackStatus(clientPack.payment_status) && (
-                        <p className="mt-2 text-sm text-red-600">
+                        <p className="mt-2 text-sm text-red-200">
                           Ce forfait est temporairement bloqué. Merci de contacter le salon pour régulariser la mensualité.
                         </p>
                       )}

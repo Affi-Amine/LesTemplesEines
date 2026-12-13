@@ -9,7 +9,7 @@ export function SalonHeader({ salon }: { salon: Salon }) {
   const name = salonName(salon.name)
   const infoLine = "flex min-h-14 items-center gap-3 border-b py-3 text-sm underline-offset-4 hover:underline sm:text-base"
   return (
-    <section className="site-width pb-12 pt-3 sm:pb-20 sm:pt-6">
+    <section className="salon-intro site-width pb-12 pt-3 sm:pb-20 sm:pt-6">
       <Link href="/nos-temples" className="site-link mb-4 text-sm sm:mb-6">
         <ArrowLeft size={17} aria-hidden="true" /> Tous les temples
       </Link>

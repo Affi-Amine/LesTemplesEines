@@ -23,7 +23,7 @@ export function SalonCards({ salons, contact = false, heading: Heading = "h2" }:
         const name = salonName(salon.name)
         const detail = `/salons/${slug}`
         return (
-          <article key={salon.id} className="flex min-w-0 flex-col overflow-hidden rounded-xl border bg-card text-center">
+          <article key={salon.id} data-reveal="card" className="flex min-w-0 flex-col overflow-hidden rounded-xl border bg-card text-center">
             <Link href={detail} aria-label={`Découvrir ${name}`} className="group relative block aspect-[1.65] w-full overflow-hidden focus-visible:outline-offset-[-4px]">
               <SalonPhoto src={salonPhotos(salon)[0]} alt={`Intérieur du salon ${name}`}
                 sizes="(min-width: 1440px) 406px, (min-width: 1024px) 29vw, (min-width: 640px) 45vw, 95vw"

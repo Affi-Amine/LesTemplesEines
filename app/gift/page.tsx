@@ -244,15 +244,15 @@ function GiftPageContent() {
               </p>
 
               {checkoutStatus?.status === "open" && (
-                <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 space-y-2">
-                  <p className="font-medium text-amber-800">Paiement confirmé, finalisation en cours</p>
-                  <p className="text-sm text-amber-700">Nous attendons la confirmation finale de Stripe avant de générer la carte cadeau.</p>
+                <div className="rounded-xl border border-amber-300/30 bg-amber-500/10 p-4 space-y-2">
+                  <p className="font-medium text-amber-200">Paiement confirmé, finalisation en cours</p>
+                  <p className="text-sm text-amber-200">Nous attendons la confirmation finale de Stripe avant de générer la carte cadeau.</p>
                 </div>
               )}
 
               {checkoutStatus?.status === "completed" && checkoutStatus.gift_card && (
-                <div className="rounded-xl border border-green-200 bg-green-50 p-4 space-y-3">
-                  <div className="flex items-center gap-2 text-green-700 font-medium">
+                <div className="rounded-xl border border-green-300/30 bg-green-500/10 p-4 space-y-3">
+                  <div className="flex items-center gap-2 text-green-200 font-medium">
                     <Mail className="w-4 h-4" />
                     Carte cadeau générée
                   </div>
@@ -265,9 +265,9 @@ function GiftPageContent() {
               )}
 
               {checkoutStatus?.status === "failed" && (
-                <div className="rounded-xl border border-red-200 bg-red-50 p-4 space-y-2">
-                  <p className="font-medium text-red-700">Le paiement a échoué ou la création de la carte n&apos;a pas pu être finalisée.</p>
-                  <p className="text-sm text-red-600">Aucune carte cadeau n&apos;a été créée. Réessaie ou contacte le support.</p>
+                <div className="rounded-xl border border-red-300/30 bg-red-500/10 p-4 space-y-2">
+                  <p className="font-medium text-red-200">Le paiement a échoué ou la création de la carte n&apos;a pas pu être finalisée.</p>
+                  <p className="text-sm text-red-200">Aucune carte cadeau n&apos;a été créée. Réessaie ou contacte le support.</p>
                 </div>
               )}
             </Card>

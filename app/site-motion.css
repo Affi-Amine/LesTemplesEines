@@ -1,0 +1,214 @@
+/* The progress bars are independent of motion preferences. */
+.booking-progress li {
+  position: relative;
+}
+
+.booking-progress li::before, .booking-progress li::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--border);
+}
+
+.booking-progress li::after {
+  background: var(--primary);
+  transform-origin: left center;
+  scale: 0 1;
+}
+
+.booking-progress [data-reached="true"]::after {
+  scale: 1;
+}
+
+@keyframes temple-rise {
+  from { opacity: 0; translate: 0 var(--rise, 1.4rem); }
+  to { opacity: 1; translate: 0 0; }
+}
+
+@keyframes temple-zoom {
+  from { scale: 1.09; }
+  to { scale: 1; }
+}
+
+@keyframes temple-stroke {
+  from { scale: 0 1; }
+  to { scale: 1; }
+}
+
+@keyframes temple-nudge {
+  0%, 100% { translate: 0 0; }
+  45% { translate: 0 5px; }
+}
+
+@keyframes temple-select {
+  0% { scale: .975; }
+  65% { scale: 1.008; }
+  100% { scale: 1; }
+}
+
+@keyframes temple-countdown {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .salon-play circle {
+    animation: temple-countdown linear forwards;
+  }
+
+  .temples-site, .temples-dark {
+    --ease-temple: cubic-bezier(.2, .75, .25, 1);
+  }
+
+  html:has(.temples-hero) {
+    scroll-behavior: smooth;
+  }
+
+  .temples-hero-photo img {
+    transform-origin: 60% 40%;
+    animation: temple-zoom 4.6s var(--ease-temple) backwards;
+  }
+
+  .temples-hero .site-kicker,
+  .temples-hero h1 > *,
+  .temples-hero-copy > p,
+  .hero-actions > a,
+  .temples-hero-copy > a {
+    animation: temple-rise .78s var(--ease-temple) backwards;
+  }
+
+  .temples-hero h1 > span { animation-delay: .08s; }
+  .temples-hero h1 > em { animation-delay: .17s; }
+  .temples-hero-copy > p { animation-delay: .26s; }
+  .hero-actions a:first-child { animation-delay: .34s; }
+  .hero-actions a:nth-child(2) { animation-delay: .42s; }
+  .hero-actions a:nth-child(3) { animation-delay: .50s; }
+  .temples-hero-copy > a { animation-delay: .58s; }
+  .temples-hero-copy > a svg { animation: temple-nudge 1.3s ease-in-out 1.4s 2; }
+
+  .site-kicker::before, .site-kicker.centered::after {
+    animation: temple-stroke .85s var(--ease-temple) .12s backwards;
+  }
+
+  /* Only hide targets after the observer is ready. Keep keyboard navigation immediate. */
+  [data-entrance="waiting"]:not(:focus-within) { opacity: 0; }
+
+  [data-entrance="visible"] {
+    animation: temple-rise .72s var(--ease-temple) var(--delay, 0s) backwards;
+  }
+
+  [data-reveal="photo"][data-entrance="visible"] img {
+    animation: temple-zoom 1.8s var(--ease-temple) backwards;
+  }
+
+  [data-reveal="row"] { --rise: .85rem; }
+  [data-reveal]:nth-child(2) { --delay: .08s; }
+  [data-reveal]:nth-child(3) { --delay: .15s; }
+  [data-reveal]:nth-child(4) { --delay: .21s; }
+  [data-reveal]:nth-child(5) { --delay: .26s; }
+  [data-reveal]:nth-child(n+6) { --delay: .3s; }
+  .salon-viewport [data-reveal="card"]:nth-child(n+4) { --delay: 0s; }
+
+  .site-intro > *, .salon-intro > div > *, .temples-site [data-slot="card"]:not(.animate-pulse),
+  .pack-choice, .booking-panel > h2, .booking-panel > h2 + p {
+    --rise: 1rem;
+    animation: temple-rise .45s var(--ease-temple) backwards;
+  }
+
+  .site-intro > :nth-child(2), .salon-intro > div > :nth-child(2) { animation-delay: .09s; }
+  .salon-intro > div > :nth-child(3) { animation-delay: .16s; }
+
+  .service-catalog > section, .service-catalog li, .temples-site details[open] > :not(summary),
+  .booking-panel [role="radiogroup"] label, .booking-panel [aria-label="Prestations choisies"],
+  .booking-panel [aria-label="Créneaux disponibles"] > div, .booking-panel [aria-label="Équipe du rendez-vous"] button,
+  .temples-dark[role="menu"] [role="menuitem"] {
+    --rise: .65rem;
+    animation: temple-rise .35s var(--ease-temple) backwards;
+  }
+
+  :is(.booking-panel [role="radiogroup"] label, .service-catalog > section, .service-catalog li, .pack-choice, .temples-dark [role="menuitem"]):nth-child(2) {
+    animation-delay: .05s;
+  }
+
+  :is(.booking-panel [role="radiogroup"] label, .service-catalog > section, .service-catalog li, .pack-choice, .temples-dark [role="menuitem"]):nth-child(3) {
+    animation-delay: .09s;
+  }
+
+  :is(.booking-panel [role="radiogroup"] label, .service-catalog > section, .service-catalog li, .pack-choice, .temples-dark [role="menuitem"]):nth-child(n+4) {
+    animation-delay: .13s;
+  }
+
+  .booking-panel [aria-pressed="true"], .temples-site [data-slot="radio-group-indicator"] {
+    animation: temple-select .28s var(--ease-temple);
+  }
+
+  .booking-progress li::after, .site-header nav > div:first-of-type a::after {
+    transition: scale .42s var(--ease-temple);
+  }
+
+  .site-header nav > div:first-of-type a {
+    position: relative;
+  }
+
+  .site-header nav > div:first-of-type a::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 .35rem;
+    height: 1px;
+    background: var(--primary);
+    transform-origin: left;
+    scale: 0 1;
+  }
+
+  .site-header nav > div:first-of-type a:is(:hover, [aria-current])::after {
+    scale: 1;
+  }
+
+  .salon-markers span {
+    transition: width .3s var(--ease-temple), opacity .3s ease;
+  }
+
+  .temples-site :is(.site-action, .salon-arrow, .salon-play, [data-slot="button"], .salon-grid article, [role="radiogroup"] label, .pack-choice) {
+    transition: translate .25s var(--ease-temple), scale .2s, color .2s, background-color .22s, border-color .22s, box-shadow .22s;
+  }
+
+  .temples-site :is(.site-action, .site-link, #services a) svg {
+    transition: translate .3s var(--ease-temple);
+  }
+
+  .temples-site :is(.site-action, button:enabled):active {
+    scale: .975;
+  }
+
+  .temples-site :is(a, button, summary):focus-visible {
+    animation-delay: 0s;
+  }
+
+  @media (hover: hover) {
+    .temples-site :is(.site-action, .salon-arrow, [data-slot="button"]:enabled):hover {
+      translate: 0 -2px;
+      box-shadow: 0 .4rem 1.5rem #0003;
+    }
+
+    .temples-site :is(.site-action, .site-link, #services a):hover svg:last-child {
+      translate: 2px -2px;
+    }
+
+    .salon-grid article:hover {
+      translate: 0 -4px;
+      border-color: var(--primary);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.temples-site, .temples-dark) *, :is(.temples-site, .temples-dark) *::before,
+  :is(.temples-site, .temples-dark) *::after, .temples-site, .temples-dark {
+    scroll-behavior: auto;
+    transition-duration: 0s;
+    animation-duration: 0s;
+    animation-iteration-count: 1;
+  }
+}

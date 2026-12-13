@@ -294,7 +294,7 @@ function ForfaitsContent() {
                       type="button"
                       aria-pressed={selected}
                       key={pack.id}
-                      className="w-full cursor-pointer rounded-xl border bg-card p-5 text-left hover:border-primary/50 aria-pressed:border-primary aria-pressed:bg-primary/5 sm:p-6"
+                      className="pack-choice w-full cursor-pointer rounded-xl border bg-card p-5 text-left hover:border-primary/50 aria-pressed:border-primary aria-pressed:bg-primary/5 sm:p-6"
                       onClick={() => setSelectedPackId(pack.id)}
                     >
                       <span className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
@@ -449,7 +449,7 @@ function ForfaitsContent() {
               </Button>
 
               {checkoutStatus?.status === "completed" && checkoutStatus.client_pack && (
-                <div className="rounded-xl border border-green-200 bg-green-50 p-4 text-sm">
+                <div className="rounded-xl border border-green-300/30 bg-green-500/10 p-4 text-sm text-green-200">
                   Votre forfait est actif. Il reste {checkoutStatus.client_pack.remaining_sessions} séance(s) sur {checkoutStatus.client_pack.total_sessions}.
                 </div>
               )}

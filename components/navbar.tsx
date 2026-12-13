@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import * as Menu from "@radix-ui/react-dropdown-menu"
@@ -18,7 +18,28 @@ const accountLinks = [
 export function Navbar({ booking = false, bookingHref = "/book" }: { booking?: boolean; bookingHref?: string }) {
   const { t } = useTranslations()
   const pathname = usePathname()
+  const header = useRef<HTMLElement>(null)
   const [open, setOpen] = useState(false)
+  useEffect(() => {
+    const page = header.current?.closest("main")
+    if (!page || !("IntersectionObserver" in window) || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return
+    const observer = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue
+        entry.target.setAttribute("data-entrance", "visible")
+        observer.unobserve(entry.target)
+      }
+    })
+    const elements = page.querySelectorAll("[data-reveal]")
+    elements.forEach(element => {
+      if (element.getBoundingClientRect().top >= window.innerHeight) element.setAttribute("data-entrance", "waiting")
+      observer.observe(element)
+    })
+    return () => {
+      observer.disconnect()
+      elements.forEach(element => element.removeAttribute("data-entrance"))
+    }
+  }, [pathname])
   const links = [
     { href: "/nos-temples", label: t("nav.salons") },
     { href: "/nos-prestations", label: "Massages & soins" },
@@ -28,7 +49,7 @@ export function Navbar({ booking = false, bookingHref = "/book" }: { booking?: b
   ]
 
   return (
-    <header className="temples-dark sticky top-0 z-40 border-b border-white/10">
+    <header ref={header} className="site-header temples-dark sticky top-0 z-40 border-b border-white/10">
       <nav className="site-width flex h-[68px] items-center justify-between gap-2 sm:h-20" aria-label="Navigation principale">
         <SiteBrand />
         <div className="hidden items-center gap-[clamp(1.25rem,2.1vw,2.4rem)] min-[1100px]:flex">

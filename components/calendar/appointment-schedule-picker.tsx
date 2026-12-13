@@ -33,7 +33,7 @@ export function AppointmentSchedulePicker({ schedule, onDateChange, disabled = f
       <section aria-label="Jour et créneau" className="space-y-3 rounded-xl border bg-muted/20 p-4">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h3 className="flex items-center gap-2 text-sm font-semibold"><CalendarDays className="h-4 w-4 text-primary" />2. Jour et créneau</h3>
+            <h3 className="flex items-center gap-2 text-sm font-semibold"><CalendarDays className="h-4 w-4 text-primary" />Jour et créneau</h3>
             <p className="mt-1 text-xs leading-5 text-muted-foreground">Les horaires proposés tiennent compte du soin et de toute l’équipe disponible.</p>
           </div>
           {ready && <span className="shrink-0 rounded-full border px-2 py-1 text-xs tabular-nums">{context.durationMinutes} min</span>}
@@ -57,7 +57,7 @@ export function AppointmentSchedulePicker({ schedule, onDateChange, disabled = f
           <RefreshCw className={`mr-1.5 h-3 w-3 ${isLoading ? "animate-spin motion-reduce:animate-none" : ""}`} />Actualiser
         </Button>}
         </div>
-        {notice && <p role="status" className="rounded-lg border border-amber-300/60 bg-amber-50 p-3 text-sm text-amber-950">{notice}</p>}
+        {notice && <p role="status" className="rounded-lg border border-amber-300/30 bg-amber-500/10 p-3 text-sm text-amber-200">{notice}</p>}
         {ready && hasError ? (
           <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/30 p-3 text-sm">
             <p>Impossible de charger les créneaux. Vos informations sont conservées.</p>
@@ -102,7 +102,7 @@ export function AppointmentSchedulePicker({ schedule, onDateChange, disabled = f
 
       <section aria-label="Équipe du rendez-vous" className="space-y-3 rounded-xl border p-4">
         <div className="flex items-center justify-between gap-3">
-          <h3 className="flex items-center gap-2 text-sm font-semibold"><Users className="h-4 w-4 text-primary" />3. Masseuses disponibles</h3>
+          <h3 className="flex items-center gap-2 text-sm font-semibold"><Users className="h-4 w-4 text-primary" />Masseuses disponibles</h3>
           {slot && <span className="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">{staffIds.length}/{context.requiredStaff} sélectionnée{staffIds.length > 1 ? "s" : ""}</span>}
         </div>
         {!slot || hasError ? <p className="text-xs leading-5 text-muted-foreground">Choisissez un créneau pour voir uniquement les masseuses libres pendant toute la durée du soin.</p> : <>

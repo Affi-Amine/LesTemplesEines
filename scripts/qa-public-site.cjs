@@ -6,13 +6,19 @@ const { chromium } = require("playwright")
 const base = new URL(process.argv[2] || "http://127.0.0.1:3000")
 assert(["localhost", "127.0.0.1"].includes(base.hostname))
 
-async function checkGrid(page, width) {
+async function checkGrid(page, width, slider = false) {
   await page.setViewportSize({ width, height: 900 })
   await page.waitForFunction(w => window.innerWidth === w, width)
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-  const cards = page.locator(".salon-grid article")
+  const cards = page.locator(slider ? ".salon-viewport article:not([inert])" : ".salon-grid article")
   await cards.first().waitFor()
   await page.evaluate(() => document.fonts.ready)
+  const columns = width < 640 ? 1 : width < 1024 ? 2 : 3
+  if (slider) {
+    await page.waitForFunction(count =>
+      document.querySelectorAll(".salon-viewport article:not([inert])").length ===
+        Math.min(count, document.querySelectorAll(".salon-viewport article").length), columns)
+  }
   const rows = await cards.evaluateAll(items => {
     const groups = {}
     for (const card of items) {
@@ -23,7 +29,7 @@ async function checkGrid(page, width) {
     }
     return Object.values(groups)
   })
-  const columns = width < 640 ? 1 : width < 1024 ? 2 : 3
+  if (slider) assert.equal(rows.length, 1)
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
   for (const [index, row] of rows.entries()) {
     if (index < rows.length - 1) assert.equal(row.length, columns)
@@ -36,19 +42,45 @@ async function checkGrid(page, width) {
 async function run() {
   const browser = await chromium.launch({ channel: process.argv[3] })
   try {
-    const page = await browser.newPage({ locale: "fr-FR", reducedMotion: "reduce" })
+    const page = await browser.newPage({ locale: "fr-FR", reducedMotion: "reduce", hasTouch: true })
     page.setDefaultTimeout(15000)
     const errors = []
     page.on("pageerror", error => errors.push({ url: page.url(), message: error.message }))
     await page.goto(base.href, { waitUntil: "domcontentloaded" })
     await page.locator(".salon-grid article").first().locator("span[aria-hidden=true]").waitFor({ state: "detached" })
-    for (const width of [1440, 1100, 1024, 820, 640, 390, 320]) await checkGrid(page, width)
+    const widths = [1440, 1100, 1024, 820, 640, 390, 320]
+    await page.locator('.salon-viewport[data-ready="true"]').waitFor()
+    assert.deepEqual(await page.locator(".hero-actions a").evaluateAll(links => links.map(link => link.pathname)),
+      ["/book", "/gift", "/forfaits"])
+    assert.equal(await page.locator("main").evaluate(el => getComputedStyle(el).colorScheme), "dark")
+    for (const width of widths) await checkGrid(page, width, true)
     const salons = await page.locator(".salon-grid article").evaluateAll(cards => cards.map(card => ({
       name: card.querySelector("h3").textContent,
       detail: card.querySelector("h3 a").href,
       book: card.querySelector('a[href^="/book/"]').getAttribute("href"),
     })))
     assert(salons.length > 0)
+    if (salons.length > 1) {
+      const current = page.locator(".salon-viewport article:not([inert]) h3")
+      const expectActive = async index => {
+        await current.filter({ hasText: salons[index].name }).waitFor()
+        assert.deepEqual(await current.allTextContents(), [salons[index].name])
+      }
+      await page.getByRole("button", { name: "Faire défiler les salons" }).waitFor()
+      await expectActive(0)
+      const next = page.getByRole("button", { name: "Salon suivant" })
+      await next.tap()
+      await expectActive(1)
+      await next.press("ArrowLeft")
+      await expectActive(0)
+      await page.getByRole("button", { name: "Salon précédent" }).click()
+      await expectActive(salons.length - 1)
+      await next.click()
+      await expectActive(0)
+    }
+    await page.getByRole("link", { name: "Voir tous les salons" }).click()
+    await page.waitForURL("**/nos-temples")
+    for (const width of widths) await checkGrid(page, width)
     let checked = 0
     for (const salon of salons) {
       await page.goto(salon.detail, { waitUntil: "domcontentloaded" })
@@ -73,7 +105,7 @@ async function run() {
     }
     assert(checked > 0, "A gallery with at least two images is required")
     assert.deepEqual(errors, [])
-    console.log("PASS", salons.length, "salons,", checked, "galleries and seven responsive widths")
+    console.log("PASS", salons.length, "salons,", checked, "galleries, dark theme, controls, carousel and grid at seven widths")
   } finally {
     await browser.close()
   }

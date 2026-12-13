@@ -449,7 +449,7 @@ export function BookingFlow({ initialSalon, locale = "fr" }: BookingFlowProps) {
     )
   }
 
-  const flowCardClass = "gap-3 border-0 bg-transparent px-0 py-0 shadow-none sm:gap-4 sm:border sm:bg-card sm:p-7"
+  const flowCardClass = "booking-panel gap-3 border-0 bg-transparent px-0 py-0 shadow-none sm:gap-4 sm:border sm:bg-card sm:p-7"
   const flowTitleClass = "temples-display text-3xl font-semibold leading-tight sm:text-4xl"
   const flowSubtitleClass = "mb-1 text-sm leading-6 text-muted-foreground"
   const flowActionsClass = "mt-4 flex flex-col-reverse gap-2.5 sm:mt-8 sm:flex-row sm:justify-between"

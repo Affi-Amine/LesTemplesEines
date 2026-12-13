@@ -27,7 +27,7 @@ export function GiftCardMovements({ movements, amountCents }: { movements: GiftC
               {" · solde "}{formatEuros(movement.balance_after_cents)}
             </p>
           </div>
-          <span className={`shrink-0 font-semibold tabular-nums ${movement.kind === "refund" ? "text-green-700" : ""}`}>
+          <span className={`shrink-0 font-semibold tabular-nums ${movement.kind === "refund" ? "text-green-200" : ""}`}>
             {movement.kind === "refund" ? "+" : "−"} {formatEuros(movement.amount_cents)}
           </span>
         </li>

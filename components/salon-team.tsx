@@ -14,12 +14,12 @@ export function SalonTeam({ employees, serviceNames }: { employees: Employee[]; 
 
   return (
     <section className="site-width site-section text-center">
-      <h2 className="site-heading">L’équipe du salon</h2>
+      <h2 data-reveal className="site-heading">L’équipe du salon</h2>
       <ul className="mt-9 flex flex-wrap justify-center gap-y-8 md:mt-12">
         {employees.map(person => {
           const name = [person.first_name, person.last_name].filter(Boolean).join(" ").trim()
           return (
-            <li className="flex w-1/2 min-w-0 flex-col items-center px-2 sm:w-1/4 min-[64rem]:w-1/6" key={person.id}>
+            <li data-reveal="portrait" className="flex w-1/2 min-w-0 flex-col items-center px-2 sm:w-1/4 min-[64rem]:w-1/6" key={person.id}>
               <div className="relative flex size-24 items-center justify-center overflow-hidden rounded-full bg-muted sm:size-32">
                 {person.photo_url ? (
                   <SalonPhoto src={person.photo_url} alt={name} sizes="128px" className="object-[50%_25%]" />

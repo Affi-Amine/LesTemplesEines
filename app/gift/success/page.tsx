@@ -201,11 +201,11 @@ function GiftSuccessContent() {
 
                   {data?.status === "open" && (
                     <div className="rounded-2xl border border-amber-300/30 bg-amber-500/10 p-4">
-                      <div className="flex items-center gap-2 font-medium text-amber-800">
+                      <div className="flex items-center gap-2 font-medium text-amber-200">
                         <Clock3 className="h-4 w-4" />
                         Finalisation en cours
                       </div>
-                      <p className="mt-2 text-sm text-amber-800">
+                      <p className="mt-2 text-sm text-amber-200">
                         La page se met à jour automatiquement jusqu&apos;à la création définitive de la carte cadeau.
                       </p>
                     </div>
@@ -214,11 +214,11 @@ function GiftSuccessContent() {
                   {data?.status === "completed" && (
                     <>
                       <div className="rounded-2xl border border-green-300/30 bg-green-500/10 p-4">
-                        <div className="flex items-center gap-2 font-medium text-green-800">
+                        <div className="flex items-center gap-2 font-medium text-green-200">
                           <CheckCircle2 className="h-4 w-4" />
                           Carte cadeau générée
                         </div>
-                        <p className="mt-2 text-sm text-green-800">
+                        <p className="mt-2 text-sm text-green-200">
                           Votre carte cadeau est prête et l&apos;email a été traité.
                         </p>
                       </div>

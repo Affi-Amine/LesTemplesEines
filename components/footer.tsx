@@ -28,7 +28,7 @@ export function Footer() {
             <SiteBrand />
           </div>
           {groups.map(({ title, links }) => (
-            <div key={title}>
+            <div data-reveal key={title}>
               <h2 className="mb-2 text-xs font-medium uppercase tracking-[.14em] text-primary">{title}</h2>
               <ul>
                 {links.map(([href, label]) => (

@@ -23,7 +23,7 @@ export function ServiceCatalog<T extends ServiceCatalogItem>({
   if (!groups.length) return <p className="py-6 text-muted-foreground">Aucun soin disponible pour le moment.</p>
 
   return (
-    <div className="min-w-0 divide-y rounded-xl border bg-card">
+    <div className="service-catalog min-w-0 divide-y rounded-xl border bg-card">
       {groups.map(group => {
         const isOpen = expanded[group.key] ?? (group.special || groups.length === 1)
         const lowestPrice = Math.min(...group.items.map(item => item.price_cents))

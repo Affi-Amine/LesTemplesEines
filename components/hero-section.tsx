@@ -1,6 +1,6 @@
 import Image from "next/image"
 import Link from "next/link"
-import { ArrowDown, ArrowUpRight, Gift } from "lucide-react"
+import { ArrowDown, ArrowUpRight, Gift, Layers } from "lucide-react"
 
 export function HeroSection() {
   return (
@@ -13,18 +13,21 @@ export function HeroSection() {
         <div className="temples-hero-copy">
           <div className="site-kicker">Maisons de massage en Île-de-France</div>
           <h1 id="home-title" className="mb-5 mt-5 sm:mb-6 sm:mt-7">
-            L’art du massage<br /><em className="text-primary">thaïlandais</em>
+            <span className="block">L’art du massage</span> <em className="block text-primary">thaïlandais</em>
           </h1>
           <p>Pressions traditionnelles, huiles chaudes ou rituel en duo. Choisissez votre soin et votre temple.</p>
-          <div className="mt-7 flex flex-wrap items-center justify-center gap-3 md:mt-9 md:justify-start">
-            <Link href="/book" className="site-action max-[480px]:w-full">
-              Réserver un massage <ArrowUpRight size={18} aria-hidden="true" />
+          <div className="hero-actions mt-6 md:mt-9">
+            <Link href="/book" className="site-action">
+              Réserver <ArrowUpRight size={18} aria-hidden="true" />
             </Link>
-            <Link href="/gift" className="site-action secondary max-[480px]:w-full">
-              <Gift size={18} aria-hidden="true" /> Offrir une carte
+            <Link href="/gift" className="site-action secondary">
+              <Gift size={17} aria-hidden="true" /> Cartes cadeaux
+            </Link>
+            <Link href="/forfaits" className="site-action secondary">
+              <Layers size={17} aria-hidden="true" /> Nos forfaits
             </Link>
           </div>
-          <a href="#salons" className="mt-7 inline-flex min-h-11 items-center gap-3 text-sm text-foreground/90 hover:text-primary md:mt-10">
+          <a href="#salons" className="mt-4 inline-flex min-h-11 items-center gap-3 text-sm text-foreground/90 hover:text-primary md:mt-9">
             <ArrowDown size={17} aria-hidden="true" /> Explorer nos salons
           </a>
         </div>

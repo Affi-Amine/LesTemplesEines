@@ -3,6 +3,7 @@ import { SalonHeader } from "@/components/salon-header"
 import { SalonServices } from "@/components/salon-services"
 import { SalonTeam } from "@/components/salon-team"
 import { Footer } from "@/components/footer"
+import { SitePage } from "@/components/site-page"
 import { Navbar } from "@/components/navbar"
 import { createClient } from "@/lib/supabase/server"
 import { getSalons, getServices } from "@/lib/api/server"
@@ -17,13 +18,13 @@ export default async function SalonPage({ params }: { params: Promise<{ slug: st
 
   if (!salon) {
     return (
-      <main className="temples-site">
+      <SitePage>
         <Navbar />
         <div className="site-width site-section text-center">
           <h1 className="site-heading mb-6">Salon introuvable</h1>
           <Link className="site-action" href="/nos-temples">Voir les autres salons</Link>
         </div>
-      </main>
+      </SitePage>
     )
   }
 
@@ -39,12 +40,12 @@ export default async function SalonPage({ params }: { params: Promise<{ slug: st
   const serviceNames = Object.fromEntries(services.map(service => [service.id, service.name]))
 
   return (
-    <main className="temples-site">
+    <SitePage>
       <Navbar bookingHref={`/book/${salon.slug.trim()}`} />
       <SalonHeader salon={salon} />
       <SalonServices services={services} slug={salon.slug.trim()} />
       <SalonTeam employees={employees || []} serviceNames={serviceNames} />
       <Footer />
-    </main>
+    </SitePage>
   )
 }

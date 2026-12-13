@@ -1,6 +1,7 @@
 import { Suspense } from "react"
 import Link from "next/link"
 import { BookingFlow } from "@/components/booking-flow"
+import { SitePage } from "@/components/site-page"
 import { Navbar } from "@/components/navbar"
 import { Footer } from "@/components/footer"
 import { SiteIntro } from "@/components/site-intro"
@@ -13,7 +14,7 @@ export default async function SalonBookingPage({ params }: { params: Promise<{ s
   const salon = salons.find(item => normalizeSalonValue(item.slug) === normalizeSalonValue(slug))
 
   return (
-    <main className="temples-site">
+    <SitePage>
       <Navbar booking />
       <section className="site-width max-w-3xl pb-16">
         {salon ? (
@@ -30,6 +31,6 @@ export default async function SalonBookingPage({ params }: { params: Promise<{ s
         )}
       </section>
       <Footer />
-    </main>
+    </SitePage>
   )
 }

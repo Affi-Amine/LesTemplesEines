@@ -2,6 +2,7 @@ import Image from "next/image"
 import Link from "next/link"
 import { ArrowUpRight } from "lucide-react"
 import { Footer } from "@/components/footer"
+import { SitePage } from "@/components/site-page"
 import { Navbar } from "@/components/navbar"
 import { HeroSection } from "@/components/hero-section"
 import { HomeSalonsSection } from "@/components/sections/home-salons-section"
@@ -12,7 +13,7 @@ export default async function Home() {
   const [salons, services] = await Promise.all([getSalons(), getServices()])
 
   return (
-    <main className="temples-site">
+    <SitePage>
       <Navbar />
       <HeroSection />
       <HomeSalonsSection salons={salons} />
@@ -35,6 +36,6 @@ export default async function Home() {
         </div>
       </section>
       <Footer />
-    </main>
+    </SitePage>
   )
 }

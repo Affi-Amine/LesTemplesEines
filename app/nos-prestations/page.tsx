@@ -1,5 +1,6 @@
 import Link from "next/link"
 import { ArrowLeft, ArrowUpRight } from "lucide-react"
+import { SitePage } from "@/components/site-page"
 import { Navbar } from "@/components/navbar"
 import { Footer } from "@/components/footer"
 import { ServiceCatalog } from "@/components/service-catalog"
@@ -14,7 +15,7 @@ export default async function NosPrestationsPage({ searchParams }: { searchParam
   const current = groupServices(services).find(group => group.key === soin)
 
   return (
-    <main className="temples-site">
+    <SitePage>
       <Navbar />
       <section className="site-width max-w-4xl pb-16 md:pb-24">
         <SiteIntro title={current?.label || "Massages et soins"}>
@@ -30,6 +31,6 @@ export default async function NosPrestationsPage({ searchParams }: { searchParam
         </div>
       </section>
       <Footer />
-    </main>
+    </SitePage>
   )
 }

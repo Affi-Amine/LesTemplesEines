@@ -1,3 +1,4 @@
+import { SitePage } from "@/components/site-page"
 import { Navbar } from "@/components/navbar"
 import { Footer } from "@/components/footer"
 import { SiteIntro } from "@/components/site-intro"
@@ -9,7 +10,7 @@ export const dynamic = "force-dynamic"
 export default async function ContactPage() {
   const salons = await getSalons()
   return (
-    <main className="temples-site">
+    <SitePage>
       <Navbar />
       <section className="site-width pb-16 md:pb-24">
         <SiteIntro title="Contacter un salon">
@@ -18,6 +19,6 @@ export default async function ContactPage() {
         <SalonCards salons={salons} contact />
       </section>
       <Footer />
-    </main>
+    </SitePage>
   )
 }

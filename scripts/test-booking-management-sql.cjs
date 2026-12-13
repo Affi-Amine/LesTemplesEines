@@ -9,11 +9,13 @@ const day = n => new Date(Date.parse(today+'T12:00:00Z')+n*86400000).toISOString
 const instant = (n,time='10:00') => fromZonedTime(day(n)+'T'+time+':00','Europe/Paris').toISOString()
 const hours=Object.fromEntries(['sunday','monday','tuesday','wednesday','thursday','friday','saturday'].map(d=>[d,{open:'09:00',close:'21:00'}]))
 let db, seq=100
-async function reset({start=instant(3), status='confirmed', expires=instant(20), revoked=null}={}) {
+async function reset({start=instant(3), status='confirmed', expires=instant(20), revoked=null, method='stripe', payment='paid', stripeCheckout=method==='stripe'}={}) {
   await db.exec('TRUNCATE public.appointments CASCADE; TRUNCATE public.staff_availability; TRUNCATE public.staff_services;')
   await db.query('UPDATE public.salons SET opening_hours=$1',[JSON.stringify(hours)])
-  await db.query(`INSERT INTO public.appointments(id,salon_id,staff_id,service_id,start_time,end_time,status,payment_status,payment_method,amount_paid_cents,updated_at)
-    VALUES($1,$2,$3,$4,$5,$6,$7,'paid','stripe',14000,'2026-01-01T00:00:00Z')`,[appointment,salon,staff,service,start,new Date(Date.parse(start)+90*60000).toISOString(),status])
+  await db.query(`INSERT INTO public.appointments(id,salon_id,staff_id,service_id,start_time,end_time,status,payment_status,payment_method,amount_paid_cents,updated_at,stripe_checkout_session_id,stripe_payment_intent_id)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,14000,'2026-01-01T00:00:00Z',$10,$11)`,[appointment,salon,staff,service,start,new Date(Date.parse(start)+90*60000).toISOString(),status,payment,method,stripeCheckout?'cs_test':null,stripeCheckout?'pi_test':null])
+  if(stripeCheckout) await db.query(`INSERT INTO public.stripe_checkout_sessions(appointment_id,stripe_checkout_session_id,stripe_payment_intent_id,checkout_type,status,currency,amount_cents)
+    VALUES($1,'cs_test','pi_test','appointment','completed','eur',12000)`,[appointment])
   await db.query('INSERT INTO public.appointment_assignments(appointment_id,staff_id) VALUES($1,$2),($1,$3)',[appointment,staff,colleague])
   await db.query('INSERT INTO public.appointment_management_links(id,appointment_id,token_hash,expires_at,revoked_at) VALUES($1,$2,$3,$4,$5)',[id(6),appointment,token,expires,revoked])
 }
@@ -23,6 +25,7 @@ async function rpc(action, target=null, overrides={}) {
   ])).rows[0].result
 }
 async function current() { return (await db.query('SELECT * FROM public.appointments WHERE id=$1',[appointment])).rows[0] }
+async function refunds() { return (await db.query('SELECT * FROM public.appointment_stripe_refunds')).rows }
 
 async function main() {
   db=new PGlite()
@@ -32,14 +35,21 @@ async function main() {
     CREATE TABLE public.staff_services(service_id uuid,staff_id uuid);
     CREATE TABLE public.staff_availability(staff_id uuid,is_recurring boolean,day_of_week integer,specific_date date,start_time time,end_time time);
     CREATE TABLE public.appointments(id uuid PRIMARY KEY,salon_id uuid,staff_id uuid,service_id uuid,start_time timestamptz,end_time timestamptz,status text,
-      payment_status text,payment_method text,amount_paid_cents integer,service_items jsonb,created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now(),CHECK(end_time>start_time));
+      payment_status text,payment_method text,amount_paid_cents integer,service_items jsonb,stripe_checkout_session_id text,stripe_payment_intent_id text,created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now(),CHECK(end_time>start_time));
     CREATE TABLE public.appointment_assignments(appointment_id uuid REFERENCES public.appointments(id) ON DELETE CASCADE,staff_id uuid);
+    CREATE TABLE public.stripe_checkout_sessions(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),appointment_id uuid REFERENCES public.appointments(id) ON DELETE SET NULL,
+      stripe_checkout_session_id text,stripe_payment_intent_id text,checkout_type text,status text,currency text,amount_cents integer,completed_at timestamptz);
   `)
   const migration=fs.readFileSync('database/migrations/2026-10-25_client_appointment_management.sql','utf8')
   await db.exec(migration); await db.exec(migration)
   await db.query('INSERT INTO public.salons VALUES($1,$2)',[salon,JSON.stringify(hours)])
   await db.query("INSERT INTO public.staff VALUES($1,$3,true,'therapist'),($2,$3,true,'therapist')",[staff,colleague,salon])
-  console.log('PASS: migration is repeatable and has no destructive backfill')
+  await reset()
+  await rpc('cancel')
+  const refundMigration=fs.readFileSync('database/migrations/20261213132632_appointment_stripe_refunds.sql','utf8')
+  await db.exec(refundMigration); await db.exec(refundMigration)
+  assert.equal((await refunds()).length,0)
+  console.log('PASS: migrations are repeatable and do not refund existing cancellations')
 
   await reset()
   const request=id(seq++), old=await current()
@@ -49,7 +59,39 @@ async function main() {
   for(const field of ['payment_status','payment_method','amount_paid_cents','start_time','end_time','staff_id','service_id']) assert.deepEqual(cancelled[field],old[field])
   await rpc('cancel',null,{request})
   assert.equal((await db.query('SELECT count(*)::integer AS n FROM public.appointment_client_changes')).rows[0].n,1)
-  console.log('PASS: cancellation preserves payment, team and history; retries create one audit event')
+  let jobs = await refunds()
+  assert.equal(jobs.length,1)
+  assert.equal(jobs[0].amount_cents,12000)
+  assert.equal(jobs[0].payment_intent_id,'pi_test')
+  assert.equal(jobs[0].status,'queued')
+  await assert.rejects(()=>db.query("UPDATE public.appointments SET status='confirmed' WHERE id=$1",[appointment]),/remboursement Stripe/)
+  await assert.rejects(()=>db.query('DELETE FROM public.appointments WHERE id=$1',[appointment]),/appointment_stripe_refunds/)
+  await db.exec('SET ROLE service_role')
+  const claims=()=>db.query('SELECT * FROM public.claim_appointment_stripe_refunds($1, 1)',[appointment])
+  assert.ok((await claims()).rows[0].lease_id)
+  assert.equal((await claims()).rows.length,0)
+  await db.exec('RESET ROLE')
+  console.log('PASS: cancellation preserves payment and team, enqueues the original Stripe amount once, and retains the booking record')
+
+  await reset({method:'mixed',stripeCheckout:true})
+  await rpc('cancel')
+  jobs = await refunds()
+  assert.equal(jobs.length,1)
+  assert.equal(jobs[0].amount_cents,12000)
+  for(const options of [{method:'gift_card'}, {payment:'unpaid'}, {stripeCheckout:false}]) {
+    await reset(options)
+    await rpc('cancel')
+    assert.equal((await refunds()).length,0)
+  }
+  await reset()
+  await db.query("UPDATE public.appointments SET status='cancelled' WHERE id=$1",[appointment])
+  assert.equal((await refunds()).length,0)
+  await reset({stripeCheckout:false})
+  await db.query("UPDATE public.appointments SET stripe_payment_intent_id='pi_legacy' WHERE id=$1",[appointment])
+  await db.query("UPDATE public.appointments SET updated_at='2026-01-01T00:00:00Z' WHERE id=$1",[appointment])
+  await rpc('cancel')
+  assert.equal((await refunds())[0].payment_intent_id,'pi_legacy')
+  console.log('PASS: a cash supplement is excluded, and unpaid, gift-card and staff cancellations do not queue Stripe refunds')
 
   await reset()
   await rpc('reschedule',instant(4,'14:00'))
@@ -57,11 +99,13 @@ async function main() {
   assert.equal(moved.start_time.toISOString(),instant(4,'14:00'))
   assert.equal(moved.end_time-moved.start_time,90*60000)
   assert.equal(moved.amount_paid_cents,14000)
+  assert.equal((await refunds()).length,0)
   assert.equal((await db.query('SELECT count(*)::integer AS n FROM public.appointment_assignments')).rows[0].n,2)
   console.log('PASS: moving a duo preserves its entire 90-minute duration, assignments and payment')
 
   await reset({start:instant(0,'20:00')})
   await assert.rejects(()=>rpc('cancel'),/jour même/)
+  assert.equal((await refunds()).length,0)
   await assert.rejects(()=>rpc('reschedule',instant(4)),/jour même/)
   await reset()
   await assert.rejects(()=>rpc('reschedule',instant(0,'20:00')),/demain/)
@@ -103,6 +147,9 @@ async function main() {
   for(const role of ['anon','authenticated']) {
     await db.exec(`SET ROLE ${role}`)
     await assert.rejects(()=>db.query('SELECT * FROM public.appointment_management_links'),/permission denied/)
+    await assert.rejects(()=>db.query('SELECT * FROM public.appointment_stripe_refunds'),/permission denied/)
+    await assert.rejects(()=>db.query('SELECT * FROM public.stripe_checkout_sessions'),/permission denied/)
+    await assert.rejects(()=>db.query('SELECT * FROM public.claim_appointment_stripe_refunds()'),/permission denied/)
     await assert.rejects(()=>rpc('cancel'),/permission denied/)
     await db.exec('RESET ROLE')
   }

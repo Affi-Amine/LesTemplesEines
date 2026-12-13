@@ -5,6 +5,7 @@ import { AppointmentManagementLinkButton } from "@/components/appointment-manage
 import { useState, useEffect, useRef } from "react"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog"
 import { AppointmentPaymentBadge } from "@/components/appointment-payment-badge"
+import { AppointmentRefundDetails } from "@/components/appointment-refund-details"
 import { AppointmentProgressActions } from "@/components/appointment-progress-actions"
 import { ClientDetailsModal } from "@/components/client-details-modal"
 import { ClientSuggestionList } from "@/components/client-suggestion-list"
@@ -295,6 +296,7 @@ export function BookingDetailsModal({ isOpen, onClose, onRefetch, appointment, s
         </DialogHeader>
 
         {!isEditMode && <AppointmentPaymentBadge appointment={appointment} />}
+        {!isEditMode && <AppointmentRefundDetails appointment={{ ...appointment, status: liveStatus || appointment.status }} open={isOpen} />}
 
         {isEditMode ? (
           /* Edit Mode */

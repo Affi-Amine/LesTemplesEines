@@ -420,6 +420,9 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       }
 
       // Likely a Postgres CHECK constraint error when setting unknown status
+      if (error.code === "23514" && error.message?.includes("remboursement Stripe")) {
+        return NextResponse.json({ error: error.message }, { status: 409 })
+      }
       const message = error.message?.includes("status")
         ? "Invalid status value for appointment"
         : error.message
@@ -476,6 +479,9 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
     // Read the platform copies first: the delete cascades the links away.
     const copies = existing.status === "blocked" ? [] : await loadRemoteCopies(supabase, id)
     const { error } = await supabase.from("appointments").delete().eq("id", id)
+    if (error?.code === "23503" && error.message?.includes("appointment_stripe_refunds")) {
+      return NextResponse.json({ error: "Ce rendez-vous est conservé dans l’historique de remboursement." }, { status: 409 })
+    }
     if (error) throw error
     cancelRemoteCopiesAfterDelete(supabase, id, copies)
 

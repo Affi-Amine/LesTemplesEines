@@ -1,9 +1,16 @@
 import { formatInTimeZone } from "date-fns-tz"
+import type { AppointmentRefundSummary } from "./refund-status"
 
 export const MANAGEMENT_TIMEZONE = "Europe/Paris"
 export const MANAGEMENT_RULE = "Modification et annulation possibles jusqu’à la veille à 23 h 59, heure de Paris."
 export const MANAGEMENT_DAY_BLOCKED = "Pour modifier ou annuler votre rendez-vous aujourd’hui, contactez directement le salon."
 export const MANAGEMENT_REFUND = "Pour toute demande de remboursement, veuillez contacter le salon."
+export const MANAGEMENT_STRIPE_REFUND = "Si vous annulez en ligne dans le délai indiqué, votre paiement en ligne sera remboursé sur le moyen de paiement d’origine."
+
+export function hasOnlineAppointmentPayment(appointment: { payment_status?: string | null; payment_method?: string | null; stripe_checkout_session_id?: string | null; stripe_payment_intent_id?: string | null }) {
+  return (appointment.payment_status === "paid" || appointment.payment_status === "partial")
+    && Boolean(appointment.payment_method === "stripe" || appointment.stripe_checkout_session_id || appointment.stripe_payment_intent_id)
+}
 
 export function managementDate(instant: Date | string) {
   return formatInTimeZone(instant, MANAGEMENT_TIMEZONE, "yyyy-MM-dd")
@@ -32,6 +39,8 @@ export interface ManagedAppointment {
   payment_status: string
   payment_method: string | null
   amount_paid_cents: number
+  online_payment: boolean
+  refund: AppointmentRefundSummary | null
   salon: { name: string; address: string; city: string; phone: string | null; email: string | null }
   permission: { allowed: boolean; reason: string }
   tomorrow: string

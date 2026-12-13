@@ -7,7 +7,8 @@ import { getWorkingPeriods, intervalFitsPeriods, isScheduleDate } from "@/lib/ca
 import { fromZonedTime } from "date-fns-tz"
 import { presentAppointmentServices } from "@/lib/appointments/service-selection"
 import { resolveStaffIdsThatCanProvideService } from "@/lib/appointments/create"
-import { managementDate, managementPermission, type ManagedAppointment } from "./management-policy"
+import { hasOnlineAppointmentPayment, managementDate, managementPermission, type ManagedAppointment } from "./management-policy"
+import type { AppointmentRefundSummary } from "./refund-status"
 
 export const MANAGEMENT_COOKIE = "bookingManagement"
 export const MANAGEMENT_COOKIE_PATH = "/api/booking-management"
@@ -45,7 +46,7 @@ export async function loadManagedAppointment(token?: string, expectedId?: string
   return { supabase, tokenHash, link, appointment: presentAppointmentServices(result.data) }
 }
 
-export function managedAppointmentView(appointment: any): ManagedAppointment {
+export function managedAppointmentView(appointment: any, refund: AppointmentRefundSummary | null = null): ManagedAppointment {
   const tomorrow = new Date(Date.parse(`${managementDate(new Date())}T12:00:00Z`) + 86400_000).toISOString().slice(0,10)
   const team = new Map<string,string>()
   if (appointment.staff?.id) team.set(appointment.staff.id, `${appointment.staff.first_name} ${appointment.staff.last_name}`.trim())
@@ -58,6 +59,7 @@ export function managedAppointmentView(appointment: any): ManagedAppointment {
     price_cents: appointment.service?.price_cents || 0, staff_names: [...team.values()],
     payment_status: appointment.payment_status || "unpaid", payment_method: appointment.payment_method || null,
     amount_paid_cents: appointment.amount_paid_cents || 0,
+    online_payment: hasOnlineAppointmentPayment(appointment), refund,
     salon: { name: appointment.salon?.name || "Votre salon", address: appointment.salon?.address || "", city: appointment.salon?.city || "", phone: appointment.salon?.phone || null, email: appointment.salon?.email || null },
     permission: managementPermission(appointment), tomorrow,
   }

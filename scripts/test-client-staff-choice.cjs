@@ -14,13 +14,14 @@ function seed(required = 1) {
   tables = {
     salons:[{id:salon,name:'Temple QA',slug:'qa',opening_hours:Object.fromEntries(['monday','tuesday','wednesday','thursday','friday','saturday','sunday'].map(day=>[day,{open:'09:00',close:'20:00'}]))}],
     services:[{id:service,name:'Massage QA',duration_minutes:60,price_cents:8000,required_staff_count:required,is_active:true}],
-    service_salons:[{service_id:service,salon_id:salon}], staff_services:[], staff_availability:[],
+    service_salons:[{service_id:service,salon_id:salon}], staff_services:[], staff_availability:[], staff_leaves:[],
     staff:[a,b].map(key=>({id:key,salon_id:salon,is_active:true,role:'therapist'})),
     clients:[{id:client,...contact}], appointments:[], appointment_assignments:[], payments:[], loyalty_points:[],
-    stripe_checkout_sessions:[],gift_cards:[{id:id(30),code:'GIFT-QA',status:'active',used_at:null,service_id:service,amount_cents:8000,service:{required_staff_count:required}}],
+    stripe_checkout_sessions:[],gift_cards:[{id:id(30),code:'GIFTQA',status:'active',used_at:null,service_id:service,amount_cents:8000,service:{required_staff_count:required}}],
   }
 }
 const db = { from(table) {
+  if (table === 'gift_card_transactions') return { select: () => ({ limit: async () => ({ error: { code: 'PGRST205' } }) }) }
   assert(tables[table], `Unexpected table ${table}`)
   const filters = []; let selection = '', operation, values, maximum
   const at = (row,key) => key.split('.').reduce((value,part)=>value?.[part],row)
@@ -72,7 +73,7 @@ function load(relative) {
       if(name==='@/lib/client-auth') return {findClientByPhone:async()=>tables.clients[0],findClientByEmail:async()=>tables.clients[0]}
       if(name==='@/lib/auth/api-auth') return {getStaffAuth:()=>null,requireStaffAuth:()=>({payload:{role:'admin'}})}
       if(name==='@/lib/sync/trigger') return {syncAfterBookingChange(){},loadRemoteCopies:async()=>[],cancelRemoteCopiesAfterDelete(){}}
-      if(name==='@/lib/gift-cards') return {getBaseUrl:()=> 'http://local.test',normalizeGiftCardCode:code=>code}
+      if(name==='@/lib/gift-cards') return { ...load('lib/gift-cards.ts'), getBaseUrl:()=> 'http://local.test' }
       if(name==='@/lib/stripe') return {stripeWebhookSecret:'local-test-only',getStripeClient:()=>({
         checkout:{sessions:{create:async()=>{stripeCreates++;return {id:'cs_choice',url:'https://checkout.example.test'}}}},
         webhooks:{constructEvent:()=>webhookEvent},paymentIntents:{update:async()=>({})},

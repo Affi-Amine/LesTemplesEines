@@ -37,6 +37,7 @@ import { fr } from "date-fns/locale"
 import { formatInTimeZone } from "date-fns-tz"
 import { AppointmentProgressActions } from "@/components/appointment-progress-actions"
 import { AppointmentPaymentBadge } from "@/components/appointment-payment-badge"
+import { AppointmentRefundDetails } from "@/components/appointment-refund-details"
 import { getPaymentMethodLabel } from "@/lib/payments"
 import { dateTimeInScheduleTimezone } from "@/lib/calendar/scheduling"
 import type { Client } from "@/lib/types/database"
@@ -581,6 +582,7 @@ export default function AppointmentsPage() {
                     </p>
                   )}
                 </div>
+                <AppointmentRefundDetails appointment={selectedAppointment} open={viewDialogOpen} />
                 <div>
                   <Label className="text-sm font-medium text-muted-foreground">Statut</Label>
                   <p className="text-sm">

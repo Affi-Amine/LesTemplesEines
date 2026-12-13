@@ -3,8 +3,9 @@
 ## Activation
 
 1. Exécuter intégralement `database/migrations/2026-10-25_client_appointment_management.sql` dans le SQL Editor Supabase, avant de publier cette version.
-2. Déployer l’application avec les variables Supabase serveur et les fournisseurs email/SMS déjà utilisés pour les confirmations. Vérifier que l’URL publique configurée pointe vers le domaine de production.
-3. Vérifier un rendez-vous de test : réception du lien, consultation, déplacement, puis annulation. Aucun remboursement automatique n’est déclenché.
+2. Exécuter `database/migrations/20261213132632_appointment_stripe_refunds.sql` avant de publier le remboursement automatique.
+3. Déployer avec les variables Supabase serveur, Stripe, email/SMS et `CRON_SECRET`. Vérifier l’URL publique et l’exécution du cron `/api/cron/appointment-refunds` toutes les dix minutes.
+4. En mode test Stripe, payer un rendez-vous puis l’annuler depuis le lien client. Vérifier la libération du créneau, l’état du remboursement sur les deux fiches et le montant remboursé dans Stripe.
 
 Les nouveaux messages de confirmation contiennent le lien personnel. Pour les rendez-vous existants, le bouton « Envoyer le lien de gestion au client » dans les détails permet de l’envoyer aux coordonnées enregistrées. L’accès à cet envoi est réservé aux administrateurs, responsables et réceptionnistes.
 
@@ -12,7 +13,8 @@ Les nouveaux messages de confirmation contiennent le lien personnel. Pour les re
 
 - Modification et annulation jusqu’à la veille à 23 h 59, heure de Paris. Le serveur et la base contrôlent cette règle, même si la page reste ouverte après minuit.
 - Le report conserve le salon, les prestations, la durée réelle, toute l’équipe et le paiement. Seuls les créneaux couvrant toute la prestation sont proposés.
-- Une annulation conserve l’historique et le paiement ; elle libère le planning. Remboursement et éventuels crédits : contacter le salon.
+- Une annulation libère le créneau et conserve le paiement d’origine dans l’historique. Une annulation faite par le client dans le délai déclenche le remboursement de la somme encaissée en ligne, déduction faite de ce que Stripe a déjà remboursé. Les annulations effectuées par le salon et celles antérieures à la migration ne déclenchent pas ce remboursement.
+- La fiche affiche le montant et l’état du remboursement. Le cron reprend les demandes interrompues et vérifie les remboursements en attente. Quand la fiche indique qu’une vérification est nécessaire, ouvrez le paiement d’origine dans Stripe.
 - Un conflit de planning conserve l’ancien rendez-vous. Les mutations sont transactionnelles et les répétitions d’une même demande sont identifiées.
 
 ## Accès et suivi

@@ -16,6 +16,7 @@ import { SalonMoveJournal } from "@/components/calendar/salon-move-journal"
 import { AppointmentServiceColorKey } from "@/components/calendar/appointment-service-stars"
 import { useScheduleHourHeight } from "@/lib/hooks/use-schedule-hour-height"
 import { AppointmentPaymentBadge, AppointmentPaymentLegend } from "@/components/appointment-payment-badge"
+import { AppointmentRefundDetails } from "@/components/appointment-refund-details"
 import { AppointmentProgressActions } from "@/components/appointment-progress-actions"
 import { getAppointmentColor, getStatusLabel } from "@/lib/utils"
 import { AdminHeader } from "@/components/admin-header"
@@ -1070,6 +1071,8 @@ export default function SalonDashboardPage() {
                 )}
 
                 {/* Notes */}
+                <AppointmentRefundDetails appointment={selectedSlot} open={isDetailsOpen} />
+
                 {(selectedSlot.notes || selectedSlot.client_notes) && (
                   <div className="p-4 bg-muted/50 rounded-lg space-y-2">
                     <h4 className="font-semibold">Notes</h4>

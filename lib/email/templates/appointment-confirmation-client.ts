@@ -1,4 +1,5 @@
 import { escapeEmailHtml as html } from "../html"
+import { hasOnlineAppointmentPayment, MANAGEMENT_REFUND, MANAGEMENT_STRIPE_REFUND } from "@/lib/appointments/management-policy"
 function formatDateTime(iso?: string) {
   if (!iso) return ""
   try {
@@ -25,6 +26,7 @@ export function clientAppointmentBookedHtml(appointment: any, managementUrl?: st
   const when = formatDateTime(appointment?.start_time)
   const service = appointment?.service?.name ?? "Massage"
   const staffName = [appointment?.staff?.first_name, appointment?.staff?.last_name].filter(Boolean).join(" ")
+  const refundPolicy = appointment && hasOnlineAppointmentPayment(appointment) ? MANAGEMENT_STRIPE_REFUND : MANAGEMENT_REFUND
 
   const notes = appointment?.client_notes ? `<p><strong>Notes:</strong> ${html(appointment.client_notes)}</p>` : ""
 
@@ -40,10 +42,9 @@ export function clientAppointmentBookedHtml(appointment: any, managementUrl?: st
       ${staffName ? `<li><strong>Thérapeute:</strong> ${html(staffName)}</li>` : ""}
     </ul>
     ${notes}
-    ${managementUrl ? `<p style="margin:24px 0"><a href="${html(managementUrl)}" style="display:inline-block;background:#dfeafb;color:#223f67;padding:12px 18px;border-radius:8px;font-weight:bold">Gérer mon rendez-vous</a></p><p>Modification et annulation possibles jusqu’à la veille à 23 h 59, heure de Paris. Le jour même, contactez directement le salon.</p><p>Pour toute demande de remboursement, veuillez contacter le salon.</p><p>Ce lien est personnel : ne le partagez pas.</p>` : `<p>Pour modifier ou annuler votre rendez-vous, contactez le salon.</p>`}
+    ${managementUrl ? `<p style="margin:24px 0"><a href="${html(managementUrl)}" style="display:inline-block;background:#dfeafb;color:#223f67;padding:12px 18px;border-radius:8px;font-weight:bold">Gérer mon rendez-vous</a></p><p>Modification et annulation possibles jusqu’à la veille à 23 h 59, heure de Paris. Le jour même, contactez directement le salon.</p><p>${html(refundPolicy)}</p><p>Ce lien est personnel : ne le partagez pas.</p>` : `<p>Pour modifier ou annuler votre rendez-vous, contactez le salon.</p>`}
     <p style="margin-top: 12px;">À bientôt,</p>
     <p style="margin: 0;">${html(salonName)}</p>
   </div>
   `
 }
-

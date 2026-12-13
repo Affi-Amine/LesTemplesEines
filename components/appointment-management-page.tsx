@@ -12,7 +12,8 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { AppointmentPaymentBadge } from "@/components/appointment-payment-badge"
 import { fetchAPI } from "@/lib/api/client"
-import { managementPermission, MANAGEMENT_RULE, MANAGEMENT_REFUND, type ManagedAppointment } from "@/lib/appointments/management-policy"
+import { managementPermission, MANAGEMENT_RULE, MANAGEMENT_REFUND, MANAGEMENT_STRIPE_REFUND, type ManagedAppointment } from "@/lib/appointments/management-policy"
+import { appointmentRefundMessage } from "@/lib/appointments/refund-status"
 import { isScheduleDate } from "@/lib/calendar/working-periods"
 import { getStatusLabel } from "@/lib/utils"
 import { toast } from "sonner"
@@ -66,6 +67,8 @@ export function AppointmentManagementPage() {
   const booking = bookingQuery.data
   const permission = booking ? managementPermission(booking, new Date(now)) : { allowed: false, reason: "" }
   const allowed = Boolean(booking?.permission.allowed && permission.allowed && !bookingQuery.isError)
+  const paid = booking?.payment_status === "paid" || booking?.payment_status === "partial"
+  const refundPolicy = paid ? allowed && booking?.online_payment ? MANAGEMENT_STRIPE_REFUND : MANAGEMENT_REFUND : null
   const slotsQuery = useQuery({
     queryKey: ["managed-slots", id, booking?.version, date], enabled: allowed && mode === "reschedule" && isScheduleDate(date) && !busy,
     queryFn: ({ signal }) => fetchAPI<{ available_slots: Slot[] }>(`/booking-management/availability?appointment_id=${id}&date=${date}`, { signal, cache: "no-store" }),
@@ -92,7 +95,7 @@ export function AppointmentManagementPage() {
       cache.setQueryData(["managed-appointment", id], updated)
       pending.current = null; setMode("view"); setSelected("")
       toast.success(action === "cancel" ? "Votre rendez-vous est annulé" : "Votre rendez-vous a été déplacé")
-      setNotice(action === "cancel" ? `Votre rendez-vous est annulé. ${updated.payment_status === "paid" || updated.payment_status === "partial" ? MANAGEMENT_REFUND : ""}` : "Le nouvel horaire est confirmé. Le soin, l’équipe et le paiement sont conservés.")
+      setNotice(action === "cancel" ? "Votre rendez-vous est annulé." : "Le nouvel horaire est confirmé. Le soin, l’équipe et le paiement sont conservés.")
     } catch (failure) {
       setNotice(failure instanceof Error ? failure.message : "La demande n’a pas pu être confirmée. Actualisez les informations avant de réessayer.")
       void cache.invalidateQueries({ queryKey: ["managed-appointment", id] })
@@ -120,10 +123,14 @@ export function AppointmentManagementPage() {
             <p className="flex items-start gap-2"><MapPin className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" /><span>{booking.salon.name}<br /><span className="text-muted-foreground">{booking.salon.address} {booking.salon.city}</span></span></p>
           </div>
         </Card>
+        {booking.refund && <section aria-label="Remboursement" className="rounded-xl border bg-card p-4 text-sm leading-6">
+          <p className="font-semibold">Remboursement</p>
+          <p role="status">{appointmentRefundMessage(booking.refund)}</p>
+        </section>}
         <section className="space-y-2 rounded-xl border bg-muted/20 p-4 text-sm leading-6" aria-label="Conditions de modification">
           <p>{MANAGEMENT_RULE}</p>
           {(!allowed && !bookingQuery.isError) && <p className="font-semibold">{permission.reason || booking.permission.reason}</p>}
-          {(booking.payment_status === "paid" || booking.payment_status === "partial") && <p>{MANAGEMENT_REFUND} Aucun remboursement automatique n’est effectué.</p>}
+          {!booking.refund && refundPolicy && <p>{refundPolicy}</p>}
         </section>
         <fieldset disabled={busy} className="min-w-0 space-y-4">
           {allowed && mode === "view" && <div className="grid gap-3 sm:grid-cols-2">
@@ -132,7 +139,7 @@ export function AppointmentManagementPage() {
           </div>}
           {allowed && mode === "cancel" && <Card className="space-y-4 p-5">
             <h2 className="text-lg font-semibold">Confirmer l’annulation ?</h2><p className="text-sm leading-6">Votre rendez-vous du {when(booking.start_time)} sera annulé et le créneau sera libéré.</p>
-            {(booking.payment_status === "paid" || booking.payment_status === "partial") && <p className="text-sm leading-6">{MANAGEMENT_REFUND}</p>}
+            {refundPolicy && <p className="text-sm leading-6">{refundPolicy}</p>}
             <div className="grid gap-2 sm:grid-cols-2"><Button variant="outline" onClick={() => setMode("view")}>Garder mon rendez-vous</Button><Button variant="destructive" onClick={() => void change("cancel")}>{busy ? "Annulation…" : "Confirmer l’annulation"}</Button></div>
           </Card>}
           {allowed && mode === "reschedule" && <Card className="space-y-4 p-5">

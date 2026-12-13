@@ -20,7 +20,7 @@ function seed(count) {
     services: [{ id: serviceId, duration_minutes: 60, required_staff_count: count, price_cents: 10000 }],
     service_salons: [{ service_id: serviceId, salon_id: salonId }],
     staff: staffIds.map(id => ({ id, salon_id: salonId, is_active: true, role: 'therapist' })),
-    staff_services: [], staff_availability: [],
+    staff_services: [], staff_availability: [], staff_leaves: [], gift_card_transactions: [],
     appointments: [{ id: uuid(10), salon_id: salonId, service_id: serviceId, staff_id: staffIds[0], start_time: start, end_time: end, status: 'confirmed' }],
     appointment_assignments: staffIds.slice(0, count).map(staff_id => ({ appointment_id: uuid(10), staff_id })),
   }
@@ -293,7 +293,9 @@ async function main() {
   await assert.rejects(() => validate(unavailableMigrationDb, selected), /pas encore activées/)
   await assert.rejects(() => validate(db, { ...selected, expected_price_cents: 10000 }), /tarif/)
   await assert.rejects(() => validate(db, { ...selected, end_time: end }), /durée/)
-  await assert.rejects(() => validate(db, { ...selected, service_ids: [serviceId, extraId, extraId] }), /invalide/)
+  const repeated = await validate(db, { ...selected, service_ids: [serviceId, extraId, extraId], expected_price_cents: 18000 })
+  assert.equal(repeated.service.price_cents, 18000)
+  assert.equal(repeated.serviceItems.length, 3)
   await assert.rejects(() => validate(db, { ...selected, payment_method: 'pack' }), /plusieurs prestations/)
   tables.services[1].required_staff_count = 2
   await assert.rejects(() => validate(db, selected), /même nombre/)

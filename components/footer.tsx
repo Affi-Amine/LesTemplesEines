@@ -1,120 +1,48 @@
-"use client"
-
 import Link from "next/link"
-import Image from "next/image"
-import { Facebook, Instagram, Twitter, Mail, Phone } from "lucide-react"
-import { useSalons } from "@/lib/hooks/use-salons"
+import { SiteBrand } from "@/components/site-brand"
+
+const groups = [
+  { title: "Les Temples", links: [
+    ["/nos-temples", "Nos salons"],
+    ["/nos-prestations", "Massages & soins"],
+    ["/contact", "Accès et horaires"],
+  ] },
+  { title: "Réserver et offrir", links: [
+    ["/book", "Prendre rendez-vous"],
+    ["/gift", "Offrir une carte cadeau"],
+    ["/forfaits", "Découvrir les forfaits"],
+  ] },
+  { title: "Mon espace", links: [
+    ["/login", "Connexion client"],
+    ["/mes-forfaits", "Mes forfaits"],
+    ["/jai-une-carte-cadeau", "Utiliser une carte cadeau"],
+  ] },
+]
 
 export function Footer() {
-  const { data: salons } = useSalons()
-  const primaryPhone = salons?.find((salon) => salon.phone)?.phone
-  const primaryEmail = salons?.find((salon) => salon.email)?.email
-
   return (
-    <footer id="contact" className="border-t bg-card">
-      <div className="max-w-7xl mx-auto px-4 py-12">
-        <div className="grid md:grid-cols-4 gap-8 mb-8">
-          {/* Brand */}
-          <div>
-            <Image src="/logo-les-temples.png" alt="Les Temples Thaïlande" width={72} height={120} className="mb-4 h-24 w-auto" />
-            <h3 className="text-lg font-bold text-primary mb-4">Les Temples</h3>
-            <p className="text-sm text-muted-foreground">Maisons de massage inspirées de la Thaïlande, au style sobre et raffiné.</p>
-            <div className="flex gap-4 mt-4">
-              <a href="#" className="text-muted-foreground hover:text-primary transition-colors">
-                <Facebook className="w-5 h-5" />
-              </a>
-              <a href="#" className="text-muted-foreground hover:text-primary transition-colors">
-                <Instagram className="w-5 h-5" />
-              </a>
-              <a href="#" className="text-muted-foreground hover:text-primary transition-colors">
-                <Twitter className="w-5 h-5" />
-              </a>
+    <footer id="contact" className="temples-dark border-t">
+      <div className="site-width">
+        <div className="grid gap-x-6 gap-y-7 py-11 sm:grid-cols-3 md:py-16 min-[62.5rem]:grid-cols-[1.4fr_1fr_1fr_1fr]">
+          <div className="sm:col-span-3 min-[62.5rem]:col-span-1">
+            <SiteBrand />
+          </div>
+          {groups.map(({ title, links }) => (
+            <div key={title}>
+              <h2 className="mb-2 text-xs font-medium uppercase tracking-[.14em] text-primary">{title}</h2>
+              <ul>
+                {links.map(([href, label]) => (
+                  <li key={href}>
+                    <Link className="inline-flex min-h-11 items-center text-sm text-muted-foreground hover:text-foreground" href={href}>{label}</Link>
+                  </li>
+                ))}
+              </ul>
             </div>
-          </div>
-
-          {/* Quick Links */}
-          <div>
-            <h4 className="font-semibold mb-4">Liens rapides</h4>
-            <ul className="space-y-2 text-sm">
-              <li>
-                <Link href="/" className="text-muted-foreground hover:text-primary transition-colors">
-                  Accueil
-                </Link>
-              </li>
-              <li>
-                <Link href="/book" className="text-muted-foreground hover:text-primary transition-colors">
-                  Réserver
-                </Link>
-              </li>
-              <li>
-                <Link href="/nos-temples" className="text-muted-foreground hover:text-primary transition-colors">
-                  Nos temples
-                </Link>
-              </li>
-              <li>
-                <Link href="/contact" className="text-muted-foreground hover:text-primary transition-colors">
-                  Contact
-                </Link>
-              </li>
-              <li>
-                <Link href="/admin" className="text-muted-foreground hover:text-primary transition-colors">
-                  Administration
-                </Link>
-              </li>
-            </ul>
-          </div>
-
-          {/* Contact */}
-          <div>
-            <h4 className="font-semibold mb-4">Contact</h4>
-            <ul className="space-y-2 text-sm">
-              {primaryPhone ? (
-                <li className="flex items-center gap-2 text-muted-foreground">
-                  <Phone className="w-4 h-4" />
-                  <a href={`tel:${primaryPhone}`} className="hover:text-primary transition-colors">
-                    {primaryPhone}
-                  </a>
-                </li>
-              ) : null}
-              {primaryEmail ? (
-                <li className="flex items-center gap-2 text-muted-foreground">
-                  <Mail className="w-4 h-4" />
-                  <a href={`mailto:${primaryEmail}`} className="hover:text-primary transition-colors">
-                    {primaryEmail}
-                  </a>
-                </li>
-              ) : null}
-              <li className="text-muted-foreground">
-                <Link href="/contact" className="hover:text-primary transition-colors">
-                  Voir toutes les coordonnées
-                </Link>
-              </li>
-            </ul>
-          </div>
-
-          {/* Hours */}
-          <div>
-            <h4 className="font-semibold mb-4">Horaires</h4>
-            <div className="space-y-2 text-sm text-muted-foreground">
-              <p>Les horaires varient selon chaque temple.</p>
-              <Link href="/contact" className="hover:text-primary transition-colors">
-                Consulter les horaires par adresse
-              </Link>
-            </div>
-          </div>
+          ))}
         </div>
-
-        {/* Bottom */}
-        <div className="border-t pt-8 flex flex-col gap-4 text-center text-sm text-muted-foreground md:flex-row md:items-center md:justify-between md:text-left">
-          <p>&copy; 2025 Les Temples. Tous droits réservés.</p>
-          <div className="flex flex-col gap-3 sm:flex-row sm:justify-center md:justify-end md:gap-6">
-            <Link href="#" className="hover:text-primary transition-colors">
-              Politique de confidentialité
-            </Link>
-            <Link href="#" className="hover:text-primary transition-colors">
-              Conditions d’utilisation
-            </Link>
-          </div>
+        <div className="flex flex-wrap items-center justify-between gap-x-4 border-t py-4 text-xs text-muted-foreground">
+          <p>© {new Date().getFullYear()} Les Temples Thaïlande</p>
+          <Link className="inline-flex min-h-11 items-center hover:text-foreground" href="/admin/login">Espace équipe</Link>
         </div>
       </div>
     </footer>

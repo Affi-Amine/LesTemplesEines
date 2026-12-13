@@ -5,6 +5,8 @@ import { Suspense, useEffect, useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { useSearchParams } from "next/navigation"
 import { Navbar } from "@/components/navbar"
+import { SiteIntro } from "@/components/site-intro"
+import { servicePrice } from "@/lib/services/catalog"
 import { Footer } from "@/components/footer"
 import { FlowOutcomeHero } from "@/components/flow-outcome-hero"
 import { Card } from "@/components/ui/card"
@@ -238,20 +240,20 @@ function ForfaitsContent() {
       }
 
       window.location.href = response.url
-    } catch (error: any) {
-      toast.error(error.message || "Impossible de lancer le paiement.")
+    } catch (error) {
+      toast.error(error instanceof Error && error.message ? error.message : "Impossible de lancer le paiement.")
     } finally {
       setIsSubmitting(false)
     }
   }
 
   return (
-    <main className="min-h-screen bg-background">
+    <main className="temples-site">
       <Navbar />
-      <section className="pt-28 pb-16 px-4">
-        <div className="max-w-6xl mx-auto space-y-8">
+      <section className="site-width pb-16">
+        <div className="mx-auto max-w-6xl">
           {checkoutHero?.status ? (
-            <div className="space-y-4">
+            <div className="space-y-4 pt-8">
               <FlowOutcomeHero
                 status={checkoutHero.status}
                 eyebrow="Forfait"
@@ -269,17 +271,12 @@ function ForfaitsContent() {
             </div>
           ) : null}
 
-          <div className="text-center space-y-4">
-            <span className="inline-flex items-center rounded-full border px-4 py-2 text-sm text-muted-foreground">
-              Forfaits
-            </span>
-            <h1 className="text-4xl md:text-5xl font-serif font-bold">Choisissez votre forfait de massages</h1>
-            <p className="text-muted-foreground max-w-2xl mx-auto">
-              Si vous avez déjà un compte, le forfait sera simplement ajouté dessus. Sinon, vous créez votre mot de passe tout de suite avant de payer.
-            </p>
-          </div>
+          <SiteIntro title="Nos forfaits de massages">
+            <p>Votre forfait est rattaché à votre compte client. Vous pourrez créer votre compte avant le paiement.</p>
+            <Link className="site-link mt-2 underline" href="/mes-forfaits">Consulter mes forfaits</Link>
+          </SiteIntro>
 
-          <div className="grid lg:grid-cols-[1.3fr_0.9fr] gap-8 items-start">
+          <div className="grid items-start gap-8 min-[960px]:grid-cols-[1.3fr_1fr]">
             <div className="space-y-4">
               {isLoading ? (
                 [1, 2, 3].map((item) => (
@@ -293,42 +290,44 @@ function ForfaitsContent() {
                 packs?.map((pack) => {
                   const selected = selectedPackId === pack.id
                   return (
-                    <Card
+                    <button
+                      type="button"
+                      aria-pressed={selected}
                       key={pack.id}
-                      className={`p-6 cursor-pointer transition-all ${selected ? "border-primary ring-2 ring-primary/20" : "hover:border-primary/40"}`}
+                      className="w-full cursor-pointer rounded-xl border bg-card p-5 text-left hover:border-primary/50 aria-pressed:border-primary aria-pressed:bg-primary/5 sm:p-6"
                       onClick={() => setSelectedPackId(pack.id)}
                     >
-                      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                        <div className="min-w-0">
-                          <h2 className="break-words text-xl font-semibold">{pack.name}</h2>
+                      <span className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                        <span className="min-w-0">
+                          <span className="temples-display block break-words text-2xl font-semibold leading-tight sm:text-3xl">{pack.name}</span>
                           {pack.description && (
-                            <p className="text-sm text-muted-foreground mt-2">{pack.description}</p>
+                            <span className="mt-2 block text-sm text-muted-foreground">{pack.description}</span>
                           )}
-                          <p className="text-sm text-muted-foreground mt-3">
-                            {pack.number_of_sessions} séance(s)
-                          </p>
-                        </div>
-                        <div className="text-left sm:text-right">
-                          <p className="text-2xl font-bold text-primary">{Number(pack.price).toFixed(2)}€</p>
-                          <p className="text-xs text-muted-foreground">
+                          <span className="mt-3 block text-sm text-muted-foreground">
+                            {pack.number_of_sessions} séance{pack.number_of_sessions > 1 ? "s" : ""}
+                          </span>
+                        </span>
+                        <span className="text-left sm:w-24 sm:shrink-0 sm:text-right">
+                          <span className="block text-2xl font-semibold text-primary">{servicePrice(Number(pack.price) * 100)}</span>
+                          <span className="text-xs text-muted-foreground">
                             {pack.allowed_installments.includes(1) ? "Paiement en une fois" : "Contactez le salon pour acheter ce forfait"}
-                          </p>
-                        </div>
-                      </div>
-                    </Card>
+                          </span>
+                        </span>
+                      </span>
+                    </button>
                   )
                 })
               )}
             </div>
 
-            <Card className="space-y-5 p-6 lg:sticky lg:top-24">
+            <Card className="min-w-0 gap-5 p-5 sm:p-7">
               <h2 className="text-2xl font-semibold">Finaliser l&apos;achat</h2>
 
               {selectedPack ? (
                 <div className="rounded-lg bg-muted/50 p-4">
                   <p className="break-words font-semibold">{selectedPack.name}</p>
-                  <p className="text-sm text-muted-foreground mt-1">{selectedPack.number_of_sessions} séance(s)</p>
-                  <p className="text-lg font-bold text-primary mt-2">{Number(selectedPack.price).toFixed(2)}€</p>
+                  <p className="text-sm text-muted-foreground mt-1">{selectedPack.number_of_sessions} séance{selectedPack.number_of_sessions > 1 ? "s" : ""}</p>
+                  <p className="text-lg font-bold text-primary mt-2">{servicePrice(Number(selectedPack.price) * 100)}</p>
                 </div>
               ) : (
                 <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
@@ -465,7 +464,7 @@ function ForfaitsContent() {
 
 export default function ForfaitsPage() {
   return (
-    <Suspense fallback={<main className="min-h-screen bg-background" />}>
+    <Suspense fallback={<main className="temples-site" />}>
       <ForfaitsContent />
     </Suspense>
   )

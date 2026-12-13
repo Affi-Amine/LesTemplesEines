@@ -105,7 +105,7 @@ export function GiftOrderDialog({ open, onOpenChange, giftLabel, giftCents, addo
 
   return (
     <Dialog open={open} onOpenChange={(value) => { if (!isSubmitting) onOpenChange(value) }}>
-      <DialogContent className="max-h-[92dvh] overflow-y-auto p-4 sm:max-w-xl sm:p-6">
+      <DialogContent className="temples-site max-h-[92dvh] overflow-y-auto p-4 sm:max-w-xl sm:p-6">
         <DialogHeader className="text-left">
           <p className="text-xs font-medium uppercase tracking-[0.18em] text-primary">Étape {stepNumber} sur {stepCount}</p>
           <DialogTitle className="font-serif text-xl sm:text-2xl">

@@ -51,17 +51,17 @@ export default function LoginPage() {
       })
       toast.success("Email de réinitialisation envoyé.")
       setResetEmailSent(true)
-    } catch (error: any) {
-      toast.error(error.message || "Impossible d'envoyer l'email.")
+    } catch (error) {
+      toast.error(error instanceof Error && error.message ? error.message : "Impossible d'envoyer l'email.")
     } finally {
       setIsSendingReset(false)
     }
   }
 
   return (
-    <main className="min-h-screen bg-background">
+    <main className="temples-site">
       <Navbar />
-      <section className="pt-28 pb-16 px-4">
+      <section className="site-width py-12 sm:py-16">
         <div className="max-w-md mx-auto">
           {resetEmailSent ? (
             <div className="space-y-6">
@@ -82,9 +82,9 @@ export default function LoginPage() {
               </Card>
             </div>
           ) : (
-            <Card className="p-8 space-y-6">
+            <Card className="gap-5 p-5 sm:p-8">
               <div>
-                <h1 className="text-3xl font-serif font-bold">Connexion client</h1>
+                <h1 className="temples-display text-4xl font-semibold">Connexion client</h1>
                 <p className="text-muted-foreground mt-2">Accédez à vos forfaits et réservations.</p>
               </div>
 
@@ -103,11 +103,11 @@ export default function LoginPage() {
               </Button>
 
               <Button variant="outline" className="w-full" onClick={handleReset} disabled={isSendingReset}>
-                {isSendingReset ? "Envoi..." : "Recevoir un lien de réinitialisation"}
+                {isSendingReset ? "Envoi..." : "Mot de passe oublié ?"}
               </Button>
 
               <p className="text-sm text-muted-foreground">
-                Pas encore de compte ? <Link href="/creer-compte" className="text-primary">Créer un compte</Link> ou achetez un forfait sur <Link href="/forfaits" className="text-primary">/forfaits</Link>.
+                Nouveau ici ? <Link href="/creer-compte" className="site-link underline">Créer un compte</Link> ou <Link href="/forfaits" className="site-link underline">choisir un forfait</Link>.
               </p>
             </Card>
           )}

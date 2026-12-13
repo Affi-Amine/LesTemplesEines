@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { Navbar } from "@/components/navbar"
+import { SiteIntro } from "@/components/site-intro"
 import { Footer } from "@/components/footer"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -15,13 +16,13 @@ import { useAppointmentSchedule } from "@/lib/hooks/use-appointment-schedule"
 import { AppointmentSchedulePicker } from "@/components/calendar/appointment-schedule-picker"
 import { ClientDataSchema } from "@/lib/appointments/client-data"
 import { formatInTimeZone } from "date-fns-tz"
-import { fetchAPI } from "@/lib/api/client"
+import { APIError, fetchAPI } from "@/lib/api/client"
 import { formatGiftCardCode } from "@/lib/gift-cards"
 import { formatEuros } from "@/lib/gift-card-addons"
 import { useServices } from "@/lib/hooks/use-services"
 import { ServiceCatalog } from "@/components/service-catalog"
 import { GiftCardMovements, type GiftCardMovementView } from "@/components/gift/gift-card-movements"
-import { CheckCircle2, Gift } from "lucide-react"
+import { CheckCircle2 } from "lucide-react"
 import { toast } from "sonner"
 
 type GiftCardStep = "service" | "salon" | "time" | "info"
@@ -137,9 +138,9 @@ export default function RedeemGiftCardPage() {
       if (response.status === "cancelled") toast.error("Cette carte cadeau a été annulée.")
       else if (left <= 0) toast.error("Cette carte cadeau a déjà été entièrement utilisée.")
       else toast.success("Carte cadeau valide.")
-    } catch (error: any) {
+    } catch (error) {
       setGiftCard(null)
-      toast.error(error.message || "Code cadeau invalide.")
+      toast.error(error instanceof Error && error.message ? error.message : "Code cadeau invalide.")
     } finally {
       setIsCheckingCode(false)
     }
@@ -161,7 +162,10 @@ export default function RedeemGiftCardPage() {
       const selection = await schedule.refreshSelection()
       if (!selection) { setStep("time"); return }
       const staffIds = selection.staffIds
-      const response = await fetchAPI<any>("/gift-cards/redeem", {
+      const response = await fetchAPI<{
+        appointment: { id: string; start_time: string }
+        gift_card?: { remaining_to_pay_cents?: number }
+      }>("/gift-cards/redeem", {
         method: "POST",
         body: JSON.stringify({
           code: giftCard.code,
@@ -199,9 +203,9 @@ export default function RedeemGiftCardPage() {
         ? `Rendez-vous confirmé. Reste ${formatEuros(rest)} à régler au salon.`
         : "Rendez-vous confirmé et réglé avec votre carte cadeau.")
       router.push("/booking-success")
-    } catch (error: any) {
-      if (error.status === 409) { schedule.clear("Ce créneau vient d’être pris. Vos coordonnées sont conservées."); setStep("time") }
-      toast.error(error.message || "Impossible de réserver avec cette carte cadeau.")
+    } catch (error) {
+      if (error instanceof APIError && error.status === 409) { schedule.clear("Ce créneau vient d’être pris. Vos coordonnées sont conservées."); setStep("time") }
+      toast.error(error instanceof Error && error.message ? error.message : "Impossible de réserver avec cette carte cadeau.")
     } finally {
       submitLock.current = false
       setIsSubmitting(false)
@@ -234,23 +238,16 @@ export default function RedeemGiftCardPage() {
   }
 
   return (
-    <main className="min-h-screen bg-background">
+    <main className="temples-site">
       <Navbar />
       <fieldset disabled={isSubmitting} className="min-w-0">
-      <section className="pt-28 pb-16 px-4">
-        <div className="max-w-4xl mx-auto space-y-8">
-          <div className="text-center space-y-4">
-            <span className="inline-flex items-center gap-2 rounded-full border px-4 py-2 text-sm text-muted-foreground">
-              <Gift className="w-4 h-4" />
-              Utiliser une carte cadeau
-            </span>
-            <h1 className="text-4xl md:text-5xl font-serif font-bold">J&apos;ai une carte cadeau</h1>
-            <p className="text-muted-foreground max-w-2xl mx-auto">
-              Entrez votre code pour consulter le solde de votre carte et réserver votre soin.
-            </p>
-          </div>
+      <section className="site-width pb-16">
+        <SiteIntro title="Utiliser une carte cadeau">
+          Entrez votre code pour consulter votre solde et réserver votre soin.
+        </SiteIntro>
+        <div className="mx-auto max-w-2xl space-y-8">
 
-          <Card className="p-6 space-y-4">
+          <Card className="gap-3 p-5 sm:p-7">
             <Label htmlFor="gift-code">Code cadeau</Label>
             <div className="flex flex-col gap-3 sm:flex-row">
               <Input
@@ -316,7 +313,7 @@ export default function RedeemGiftCardPage() {
                       <h2 className="text-2xl font-semibold mb-2">Choisir un soin</h2>
                       <p className="text-muted-foreground mb-6">Votre solde de {formatEuros(balance)} est déduit du prix. Si le soin coûte plus, le reste se règle au salon.</p>
                       <ServiceCatalog
-                        services={(catalogue || []) as any}
+                        services={catalogue || []}
                         selectedServiceId={chosenServiceId}
                         onSelectService={(id: string) => { setChosenServiceId(id); setSelectedSalonId(""); setSelectedDate(""); schedule.clear() }}
                         compact
@@ -341,7 +338,7 @@ export default function RedeemGiftCardPage() {
                           {compatibleSalons.map((salon) => (
                             <div key={salon.id} className="flex items-start space-x-3 p-4 border rounded-lg hover:bg-muted hover:border-primary cursor-pointer transition-all">
                               <RadioGroupItem value={salon.id} id={salon.id} className="mt-1" />
-                              <Label htmlFor={salon.id} className="flex-1 cursor-pointer">
+                              <Label htmlFor={salon.id} className="block min-w-0 flex-1 cursor-pointer leading-6">
                                 <div className="font-semibold">{salon.name}</div>
                                 <div className="text-sm text-muted-foreground">{salon.city}</div>
                                 {salon.address && <div className="text-xs text-muted-foreground mt-1">{salon.address}</div>}

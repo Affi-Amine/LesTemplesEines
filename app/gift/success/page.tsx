@@ -72,17 +72,18 @@ function GiftSuccessContent() {
 
   const service = data?.service
   const summaryPrice = data ? formatPrice(data.amount_cents, data.currency) : null
-  const heroStatus = data?.status === "failed" || isError ? "error" : data?.status === "open" ? "pending" : "success"
+  const failed = !sessionId || isError || data?.status === "failed"
+  const heroStatus = failed ? "error" : data?.status === "completed" ? "success" : "pending"
   const heroTitle = data?.status === "completed"
     ? "Carte cadeau prête"
-    : data?.status === "failed" || isError
+    : failed
       ? "Impossible de finaliser la carte cadeau"
       : "Création en cours"
   const heroDescription = data?.status === "completed"
     ? "Votre paiement est confirmé et la carte cadeau a bien été générée."
-    : data?.status === "failed" || isError
-      ? "Le paiement ou la génération de la carte cadeau a échoué. Vous pouvez relancer l’achat ou contacter le salon."
-      : "Votre paiement est bien reçu. Nous finalisons encore l’édition et l’envoi de la carte cadeau."
+    : failed
+      ? "Nous n’avons pas pu vérifier votre carte cadeau. Contactez le salon avant de renouveler votre achat."
+      : "Nous vérifions votre paiement avant de créer et d’envoyer la carte cadeau."
   const heroHelper = data?.status === "completed"
     ? "Gardez ce récapitulatif jusqu’à la bonne réception de l’email."
     : data?.status === "open"
@@ -90,9 +91,9 @@ function GiftSuccessContent() {
       : undefined
 
   return (
-    <main className="min-h-screen bg-background">
+    <main className="temples-site">
       <Navbar />
-      <section className="px-4 pb-16 pt-28">
+      <section className="site-width py-12 sm:py-16">
         <div className="mx-auto max-w-5xl space-y-8">
           <FlowOutcomeHero
             status={heroStatus}
@@ -102,8 +103,8 @@ function GiftSuccessContent() {
             helper={heroHelper}
           />
 
-          <div className="grid gap-8 lg:grid-cols-[1.2fr_0.8fr]">
-            <Card className="gap-0 overflow-hidden rounded-[1.75rem] py-0 temple-frame">
+          <div className="grid gap-8 min-[64rem]:grid-cols-[1.2fr_0.8fr]">
+            <Card className="gap-0 overflow-hidden rounded-xl py-0">
               <div className="border-b border-primary/10 px-6 py-5">
                 <div className="flex items-center gap-3">
                   <ReceiptText className="h-5 w-5 text-primary" />
@@ -183,7 +184,7 @@ function GiftSuccessContent() {
             </Card>
 
             <div className="space-y-6">
-              <Card className="gap-0 overflow-hidden rounded-[1.75rem] py-0 temple-frame">
+              <Card className="gap-0 overflow-hidden rounded-xl py-0">
                 <div className="border-b border-primary/10 px-6 py-5">
                   <div className="flex items-center gap-3">
                     <Gift className="h-5 w-5 text-primary" />
@@ -200,11 +201,11 @@ function GiftSuccessContent() {
 
                   {data?.status === "open" && (
                     <div className="rounded-2xl border border-amber-300/30 bg-amber-500/10 p-4">
-                      <div className="flex items-center gap-2 font-medium text-amber-200">
+                      <div className="flex items-center gap-2 font-medium text-amber-800">
                         <Clock3 className="h-4 w-4" />
                         Finalisation en cours
                       </div>
-                      <p className="mt-2 text-sm text-amber-100/80">
+                      <p className="mt-2 text-sm text-amber-800">
                         La page se met à jour automatiquement jusqu&apos;à la création définitive de la carte cadeau.
                       </p>
                     </div>
@@ -213,11 +214,11 @@ function GiftSuccessContent() {
                   {data?.status === "completed" && (
                     <>
                       <div className="rounded-2xl border border-green-300/30 bg-green-500/10 p-4">
-                        <div className="flex items-center gap-2 font-medium text-green-200">
+                        <div className="flex items-center gap-2 font-medium text-green-800">
                           <CheckCircle2 className="h-4 w-4" />
                           Carte cadeau générée
                         </div>
-                        <p className="mt-2 text-sm text-green-100/80">
+                        <p className="mt-2 text-sm text-green-800">
                           Votre carte cadeau est prête et l&apos;email a été traité.
                         </p>
                       </div>
@@ -244,21 +245,21 @@ function GiftSuccessContent() {
                     </>
                   )}
 
-                  {(data?.status === "failed" || isError) && (
+                  {failed && (
                     <div className="rounded-2xl border border-destructive/25 bg-destructive/10 p-4">
                       <div className="flex items-center gap-2 font-medium text-destructive">
                         <TriangleAlert className="h-4 w-4" />
-                        Création échouée
+                        Carte à vérifier
                       </div>
                       <p className="mt-2 text-sm text-muted-foreground">
-                        Le paiement ou la génération de la carte cadeau n&apos;a pas pu être finalisé.
+                        Vérifiez votre boîte mail et contactez le salon si nécessaire.
                       </p>
                     </div>
                   )}
                 </div>
               </Card>
 
-              <Card className="gap-0 overflow-hidden rounded-[1.75rem] py-0 temple-frame">
+              <Card className="gap-0 overflow-hidden rounded-xl py-0">
                 <div className="px-6 py-6">
                   <div className="flex items-start gap-3">
                     <Sparkles className="mt-0.5 h-5 w-5 text-primary" />
@@ -294,9 +295,9 @@ function GiftSuccessContent() {
 
 function GiftSuccessFallback() {
   return (
-    <main className="min-h-screen bg-background">
+    <main className="temples-site">
       <Navbar />
-      <section className="px-4 pb-16 pt-28">
+      <section className="site-width py-12 sm:py-16">
         <div className="mx-auto max-w-5xl">
           <Card className="p-6">
             <div className="h-8 w-56 animate-pulse rounded bg-muted" />

@@ -3,6 +3,7 @@
 import Link from "next/link"
 import { useEffect, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
+import { SiteIntro } from "@/components/site-intro"
 import { Navbar } from "@/components/navbar"
 import { Footer } from "@/components/footer"
 import { Card } from "@/components/ui/card"
@@ -47,17 +48,14 @@ export default function MesForfaitsPage() {
   })
 
   return (
-    <main className="min-h-screen bg-background">
+    <main className="temples-site">
       <Navbar />
-      <section className="pt-28 pb-16 px-4">
-        <div className="max-w-5xl mx-auto space-y-8">
-          <div className="space-y-3">
-            <h1 className="text-4xl font-serif font-bold">Mes forfaits</h1>
-            <p className="text-muted-foreground">Retrouvez ici vos packs actifs et l'historique de vos séances consommées.</p>
-          </div>
+      <section className="site-width pb-16">
+        <div className="mx-auto max-w-5xl">
+          <SiteIntro title="Mes forfaits">Consultez vos forfaits en cours et l’historique de vos séances.</SiteIntro>
 
           {isAuthenticated === false ? (
-            <Card className="p-8 space-y-4">
+            <Card className="mx-auto max-w-md items-center p-8 text-center">
               <p>Connectez-vous pour consulter vos forfaits.</p>
               <Button asChild>
                 <Link href="/login">Se connecter</Link>

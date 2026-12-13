@@ -4,6 +4,8 @@ import { Suspense, useEffect, useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { useSearchParams } from "next/navigation"
 import { Navbar } from "@/components/navbar"
+import Link from "next/link"
+import { SiteIntro } from "@/components/site-intro"
 import { Footer } from "@/components/footer"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -18,7 +20,7 @@ import { fetchAPI } from "@/lib/api/client"
 import { formatGiftCardCode, giftCardAmountError, giftCardLabel, isGiftCardEligible, parseGiftCardAmountCents } from "@/lib/gift-cards"
 import { formatEuros } from "@/lib/gift-card-addons"
 import type { GiftCardAddon } from "@/lib/types/database"
-import { Mail, Gift } from "lucide-react"
+import { Mail } from "lucide-react"
 import { toast } from "sonner"
 
 type CheckoutStatus = {
@@ -116,8 +118,8 @@ function GiftPageContent() {
       })
 
       window.location.href = response.url
-    } catch (error: any) {
-      toast.error(error.message || "Impossible de générer la carte cadeau.")
+    } catch (error) {
+      toast.error(error instanceof Error && error.message ? error.message : "Impossible de générer la carte cadeau.")
       setIsSubmitting(false)
     }
   }
@@ -133,22 +135,15 @@ function GiftPageContent() {
   }
 
   return (
-    <main className="min-h-screen bg-background">
+    <main className="temples-site">
       <Navbar />
-      <section className="px-4 pb-12 pt-[5.5rem] sm:pb-16 sm:pt-28">
-        <div className="max-w-6xl mx-auto space-y-5 sm:space-y-8">
-          <div className="space-y-3 text-left sm:space-y-4 sm:text-center">
-            <span className="inline-flex items-center gap-2 rounded-full border border-primary/15 bg-primary/8 px-3 py-1.5 text-[11px] font-medium text-primary sm:px-4 sm:py-2 sm:text-sm">
-              <Gift className="w-4 h-4" />
-              Cartes cadeaux
-            </span>
-            <h1 className="text-2xl font-serif font-semibold leading-tight sm:text-4xl md:text-5xl md:font-bold">Offrir une expérience Les Temples</h1>
-            <p className="max-w-2xl text-[0.82rem] leading-6 text-muted-foreground sm:mx-auto sm:text-base sm:leading-7">
-              Offrez une prestation ou le montant de votre choix, en carte numérique, en carte imprimée avec son enveloppe ou en coffret bien-être.
-            </p>
-          </div>
-
-          <div className="grid min-w-0 grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,0.9fr)] lg:gap-8">
+      <section className="site-width pb-16">
+        <div className="mx-auto max-w-6xl">
+          <SiteIntro title="Offrir une carte cadeau">
+            <p>Un soin ou un montant libre, en version numérique, en carte imprimée avec son enveloppe ou en coffret bien-être.</p>
+            <Link href="/jai-une-carte-cadeau" className="site-link mt-2 underline">J’ai déjà une carte cadeau</Link>
+          </SiteIntro>
+          <div className="grid min-w-0 grid-cols-1 items-start gap-6 min-[960px]:grid-cols-[minmax(0,1.3fr)_minmax(0,0.9fr)] min-[960px]:gap-8">
             <div className="min-w-0 space-y-3 sm:space-y-6">
               <h2 className="text-base font-semibold sm:text-2xl">1. Que souhaitez-vous offrir ?</h2>
               <GiftValuePicker mode={mode} onModeChange={setMode} amountText={amountText} onAmountTextChange={setAmountText} catalog={isLoading ? (
@@ -171,7 +166,7 @@ function GiftPageContent() {
               )} />
             </div>
 
-            <Card className="min-w-0 gap-3.5 space-y-0 rounded-xl border-primary/10 bg-card/60 px-3.5 py-4 shadow-none sm:gap-4 sm:space-y-5 sm:p-6 lg:sticky lg:top-24">
+            <Card className="min-w-0 gap-5 rounded-xl p-5 sm:p-7">
               <h2 className="text-base font-semibold sm:text-2xl">2. Informations d&apos;envoi</h2>
 
               {hasValue ? (
@@ -296,12 +291,12 @@ function GiftPageContent() {
 
 function GiftPageFallback() {
   return (
-    <main className="min-h-screen bg-background">
+    <main className="temples-site">
       <Navbar />
-      <section className="pt-28 pb-16 px-4">
+      <section className="site-width py-12">
         <div className="max-w-6xl mx-auto">
           <Card className="p-6 animate-pulse">
-            <div className="h-8 w-64 bg-muted rounded mb-4" />
+            <div className="mb-4 h-8 w-full max-w-64 rounded bg-muted" />
             <div className="h-4 w-full bg-muted rounded mb-2" />
             <div className="h-4 w-2/3 bg-muted rounded" />
           </Card>

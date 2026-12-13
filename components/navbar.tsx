@@ -2,106 +2,91 @@
 
 import { useState } from "react"
 import Link from "next/link"
-import Image from "next/image"
-import { Button } from "@/components/ui/button"
-import { Menu, X } from "lucide-react"
+import { usePathname } from "next/navigation"
+import * as Menu from "@radix-ui/react-dropdown-menu"
+import { ArrowUpRight, ChevronDown, Menu as MenuIcon, UserRound, X } from "lucide-react"
+import { SiteBrand } from "@/components/site-brand"
 import { useTranslations } from "@/lib/i18n/use-translations"
 
-export function Navbar() {
-  const [isOpen, setIsOpen] = useState(false)
-  const { t, mounted } = useTranslations()
+const accountLinks = [
+  { href: "/login", label: "Connexion client" },
+  { href: "/mes-forfaits", label: "Mes forfaits" },
+  { href: "/jai-une-carte-cadeau", label: "Utiliser une carte cadeau" },
+  { href: "/admin/login", label: "Espace équipe" },
+]
 
-  if (!mounted) return null
+export function Navbar({ booking = false, bookingHref = "/book" }: { booking?: boolean; bookingHref?: string }) {
+  const { t } = useTranslations()
+  const pathname = usePathname()
+  const [open, setOpen] = useState(false)
+  const links = [
+    { href: "/nos-temples", label: t("nav.salons") },
+    { href: "/nos-prestations", label: "Massages & soins" },
+    { href: "/gift", label: "Cartes cadeaux" },
+    { href: "/forfaits", label: "Forfaits" },
+    { href: "/contact", label: "Contact" },
+  ]
 
   return (
-    <nav className="fixed top-0 w-full z-50 bg-background/72 backdrop-blur-xl border-b border-primary/15 shadow-[0_12px_40px_rgba(0,0,0,0.28)]">
-      <div className="max-w-7xl mx-auto px-4 py-4 flex justify-between items-center">
-        <Link href="/" className="flex items-center gap-2 group">
-          <Image src="/logo-les-temples.png" alt="Les Temples Thaïlande" width={44} height={74} className="h-12 w-auto" priority />
-          <div className="flex flex-col">
-            <span className="text-lg font-semibold text-foreground tracking-tight group-hover:text-primary">Les Temples</span>
-            <span className="text-xs text-primary/80">Bien-être thaïlandais</span>
-          </div>
-        </Link>
-
-        <div className="hidden min-[1280px]:flex items-center gap-8">
-          <Link href="/nos-prestations" className="text-sm text-muted-foreground hover:text-primary transition-colors">
-            Prestations
-          </Link>
-          <Link href="/gift" className="text-sm text-muted-foreground hover:text-primary transition-colors">
-            Cartes cadeaux
-          </Link>
-          <Link href="/forfaits" className="text-sm text-muted-foreground hover:text-primary transition-colors">
-            Forfaits
-          </Link>
-          <Link href="/mes-forfaits" className="text-sm text-muted-foreground hover:text-primary transition-colors">
-            Mes forfaits
-          </Link>
-          <Link href="/jai-une-carte-cadeau" className="text-sm text-muted-foreground hover:text-primary transition-colors">
-            J&apos;ai une carte cadeau
-          </Link>
-          <Link href="/nos-temples" className="text-sm text-muted-foreground hover:text-primary transition-colors">
-            {t("nav.salons")}
-          </Link>
-          <Link href="/contact" className="text-sm text-muted-foreground hover:text-primary transition-colors">
-            Contact
-          </Link>
+    <header className="temples-dark sticky top-0 z-40 border-b border-white/10">
+      <nav className="site-width flex h-[68px] items-center justify-between gap-2 sm:h-20" aria-label="Navigation principale">
+        <SiteBrand />
+        <div className="hidden items-center gap-[clamp(1.25rem,2.1vw,2.4rem)] min-[1100px]:flex">
+          {links.map(({ href, label }) => (
+            <Link key={href} href={href} aria-current={pathname === href ? "page" : undefined}
+              className="flex min-h-11 items-center text-sm text-foreground/90 hover:text-primary aria-[current]:text-primary">
+              {label}
+            </Link>
+          ))}
         </div>
 
-        <div className="hidden min-[1280px]:flex items-center gap-3">
-          <Button asChild variant="ghost" size="sm" className="text-sm hover:bg-primary/10 hover:text-primary">
-            <Link href="/admin/login">{t("admin.login")}</Link>
-          </Button>
-          <Button asChild size="sm" className="bg-primary hover:bg-primary/90 text-primary-foreground shadow-[0_8px_24px_rgba(214,171,89,0.18)]">
-            <Link href="/book">{t("home.cta_book")}</Link>
-          </Button>
+        <div className="flex items-center gap-1 min-[1100px]:gap-4">
+          <Menu.Root>
+            <Menu.Trigger aria-label="Mon espace" className="hidden h-11 items-center gap-1.5 px-1 hover:text-primary min-[1100px]:inline-flex">
+              <UserRound size={20} aria-hidden="true" />
+              <ChevronDown size={14} aria-hidden="true" />
+            </Menu.Trigger>
+            <Menu.Portal>
+              <Menu.Content align="end" sideOffset={10} className="temples-dark z-50 min-w-56 rounded-lg border p-1.5 text-sm shadow-xl">
+                {accountLinks.map(({ href, label }) => (
+                  <Menu.Item key={href} asChild>
+                    <Link href={href} className="flex min-h-11 items-center rounded-md px-4 outline-none data-[highlighted]:bg-white/10">{label}</Link>
+                  </Menu.Item>
+                ))}
+              </Menu.Content>
+            </Menu.Portal>
+          </Menu.Root>
+          {!booking && (
+            <Link className="site-action min-h-11 gap-2 px-4 py-2 text-sm sm:px-5" href={bookingHref}>
+              {t("nav.book")}<ArrowUpRight className="hidden sm:block" size={17} aria-hidden="true" />
+            </Link>
+          )}
+          <Menu.Root open={open} onOpenChange={setOpen} modal={false}>
+            <Menu.Trigger aria-label={open ? "Fermer le menu" : "Ouvrir le menu"}
+              className="-mr-2 inline-flex size-11 items-center justify-center min-[1100px]:hidden">
+              {open ? <X size={24} /> : <MenuIcon size={24} />}
+            </Menu.Trigger>
+            <Menu.Portal>
+              <Menu.Content align="end" sideOffset={12} collisionPadding={12}
+                className="temples-dark z-50 max-h-[var(--radix-dropdown-menu-content-available-height)] w-[min(23rem,calc(100vw-24px))] overflow-auto rounded-xl border p-3 shadow-2xl">
+                {links.map(({ href, label }) => (
+                  <Menu.Item key={href} asChild>
+                    <Link href={href} className="temples-display flex min-h-12 items-center justify-between gap-3 rounded-md px-3 text-2xl font-semibold outline-none data-[highlighted]:bg-white/10">
+                      {label}<ArrowUpRight size={17} className="text-primary" aria-hidden="true" />
+                    </Link>
+                  </Menu.Item>
+                ))}
+                <Menu.Separator className="my-2 border-t" />
+                {accountLinks.map(({ href, label }) => (
+                  <Menu.Item key={href} asChild>
+                    <Link href={href} className="flex min-h-11 items-center rounded-md px-3 text-sm text-muted-foreground outline-none data-[highlighted]:bg-white/10">{label}</Link>
+                  </Menu.Item>
+                ))}
+              </Menu.Content>
+            </Menu.Portal>
+          </Menu.Root>
         </div>
-
-        <button
-          onClick={() => setIsOpen(!isOpen)}
-          className="inline-flex min-h-11 min-w-11 items-center justify-center p-2 hover:bg-primary/10 rounded-lg transition-colors min-[1280px]:hidden"
-          aria-label={isOpen ? "Fermer le menu" : "Ouvrir le menu"}
-          aria-expanded={isOpen}
-        >
-          {isOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-        </button>
-      </div>
-
-      {isOpen && (
-        <div className="min-[1280px]:hidden border-t border-primary/15 bg-background/95 backdrop-blur-sm">
-          <div className="max-w-7xl mx-auto px-4 py-4 flex flex-col gap-4">
-            <Link href="/nos-prestations" className="text-sm text-muted-foreground hover:text-foreground transition-colors">
-              Prestations
-            </Link>
-            <Link href="/gift" className="text-sm text-muted-foreground hover:text-foreground transition-colors">
-              Cartes cadeaux
-            </Link>
-            <Link href="/forfaits" className="text-sm text-muted-foreground hover:text-foreground transition-colors">
-              Forfaits
-            </Link>
-            <Link href="/mes-forfaits" className="text-sm text-muted-foreground hover:text-foreground transition-colors">
-              Mes forfaits
-            </Link>
-            <Link href="/jai-une-carte-cadeau" className="text-sm text-muted-foreground hover:text-foreground transition-colors">
-              J&apos;ai une carte cadeau
-            </Link>
-            <Link href="/nos-temples" className="text-sm text-muted-foreground hover:text-foreground transition-colors">
-              {t("nav.salons")}
-            </Link>
-            <Link href="/contact" className="text-sm text-muted-foreground hover:text-foreground transition-colors">
-              Contact
-            </Link>
-            <div className="flex flex-col gap-2 pt-2 sm:flex-row">
-              <Button asChild variant="outline" size="sm" className="flex-1 w-full bg-transparent">
-                <Link href="/admin/login">{t("admin.login")}</Link>
-              </Button>
-              <Button asChild size="sm" className="flex-1 w-full bg-primary hover:bg-primary/90">
-                <Link href="/book">{t("home.cta_book")}</Link>
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
-    </nav>
+      </nav>
+    </header>
   )
 }

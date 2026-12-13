@@ -70,17 +70,17 @@ export default function CreateAccountPage() {
 
       toast.success(response.message)
       setIsSuccess(true)
-    } catch (error: any) {
-      toast.error(error.message || "Impossible de créer le compte.")
+    } catch (error) {
+      toast.error(error instanceof Error && error.message ? error.message : "Impossible de créer le compte.")
     } finally {
       setIsSubmitting(false)
     }
   }
 
   return (
-    <main className="min-h-screen bg-background">
+    <main className="temples-site">
       <Navbar />
-      <section className="pt-28 pb-16 px-4">
+      <section className="site-width py-12 sm:py-16">
         <div className="max-w-md mx-auto">
           {isSuccess ? (
             <div className="space-y-6">
@@ -101,9 +101,9 @@ export default function CreateAccountPage() {
               </Card>
             </div>
           ) : (
-            <Card className="p-8 space-y-6">
+            <Card className="gap-5 p-5 sm:p-8">
               <div>
-                <h1 className="text-3xl font-serif font-bold">Créer un compte client</h1>
+                <h1 className="temples-display text-4xl font-semibold">Créer un compte client</h1>
                 <p className="text-muted-foreground mt-2">
                   Créez votre compte et choisissez votre mot de passe tout de suite.
                 </p>

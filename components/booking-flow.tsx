@@ -11,6 +11,11 @@ import { Textarea } from "@/components/ui/textarea"
 import { StepIndicator } from "@/components/step-indicator"
 import { combineServices } from "@/lib/appointments/service-selection"
 import { ServiceCatalog } from "@/components/service-catalog"
+import { SalonPhoto } from "@/components/salon-photo"
+import { salonAddress, salonName, salonPhotos } from "@/lib/salons/presentation"
+import { servicePrice } from "@/lib/services/catalog"
+import { MANAGEMENT_DAY_BLOCKED, MANAGEMENT_RULE, MANAGEMENT_STRIPE_REFUND } from "@/lib/appointments/management-policy"
+import { STRIPE_REFUND_BANK_DELAY } from "@/lib/appointments/refund-status"
 import { useSalons } from "@/lib/hooks/use-salons"
 import { useServices } from "@/lib/hooks/use-services"
 import { useAppointmentSchedule } from "@/lib/hooks/use-appointment-schedule"
@@ -24,7 +29,7 @@ import { Plus, X } from "lucide-react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { formatInTimeZone } from "date-fns-tz"
 import type { Locale } from "@/i18n.config"
-import { fetchAPI } from "@/lib/api/client"
+import { APIError, fetchAPI } from "@/lib/api/client"
 import { createClient } from "@/lib/supabase/client"
 import type { ClientPack, Staff } from "@/lib/types/database"
 import { canUseClientPackStatus } from "@/lib/packs"
@@ -51,11 +56,30 @@ interface BookingFlowProps {
   locale?: Locale
 }
 
+function PaymentOption({ value, title, description, disabled }: {
+  value: string
+  title: string
+  description: string
+  disabled?: boolean
+}) {
+  const id = `payment-${value}`
+  return (
+    <label htmlFor={id} className="flex min-w-0 cursor-pointer items-start gap-3 rounded-xl border bg-card px-3 py-3 hover:border-primary has-[[aria-checked=true]]:border-primary has-[[aria-checked=true]]:bg-primary/10 has-[:disabled]:cursor-default has-[:disabled]:bg-muted/40 has-[:disabled]:text-muted-foreground sm:p-4">
+      <RadioGroupItem value={value} id={id} disabled={disabled} className="mt-1" />
+      <span className="min-w-0 flex-1">
+        <span className="block break-words text-sm font-medium sm:text-base">{title}</span>
+        <span className="mt-1 block text-sm leading-5 text-muted-foreground">{description}</span>
+      </span>
+    </label>
+  )
+}
+
 export function BookingFlow({ initialSalon, locale = "fr" }: BookingFlowProps) {
   const router = useRouter()
   const searchParams = useSearchParams()
   const containerRef = useRef<HTMLDivElement | null>(null)
   const [step, setStep] = useState<BookingStep>(initialSalon ? "service" : "salon")
+  const previousStep = useRef(step)
   const [data, setData] = useState<BookingData>({
     salon: initialSalon || "",
     service: "",
@@ -157,10 +181,11 @@ export function BookingFlow({ initialSalon, locale = "fr" }: BookingFlowProps) {
   const salonEmployees = schedule.staff
   const currentEmployee = salonEmployees.find(member => member.id === schedule.staffIds[0])
   const selectedEmployees = salonEmployees.filter(member => schedule.staffIds.includes(member.id))
+  const slotStart = schedule.slot?.start
   useEffect(() => {
-    const time = schedule.slot ? formatInTimeZone(schedule.slot.start, "Europe/Paris", "HH:mm") : ""
+    const time = slotStart ? formatInTimeZone(slotStart, "Europe/Paris", "HH:mm") : ""
     setData(current => current.time === time ? current : { ...current, time })
-  }, [schedule.slot?.start])
+  }, [slotStart])
   const defaultClientProfile = useMemo(
     () => clientPacks?.find((clientPack) => clientPack.client)?.client || null,
     [clientPacks]
@@ -247,10 +272,11 @@ export function BookingFlow({ initialSalon, locale = "fr" }: BookingFlowProps) {
   }, [data.clientPackId, data.paymentOption, data.service, data.serviceIds.length, selectedClientPack])
 
   useEffect(() => {
-    if (!containerRef.current) return
+    if (!containerRef.current || previousStep.current === step) return
+    previousStep.current = step
 
     const top = window.scrollY + containerRef.current.getBoundingClientRect().top - 96
-    window.scrollTo({ top: Math.max(top, 0), behavior: "smooth" })
+    window.scrollTo({ top: Math.max(top, 0), behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" })
   }, [step])
 
   const handleNext = () => {
@@ -338,12 +364,12 @@ export function BookingFlow({ initialSalon, locale = "fr" }: BookingFlowProps) {
 
           window.location.href = response.url
           return
-        } catch (error: any) {
-          if (error.message?.includes("tarif")) { await reloadServices(); setStep("service") }
-          if (error.status === 409) { schedule.clear("Ce créneau vient d’être pris. Vos coordonnées sont conservées."); setStep("time") }
+        } catch (error) {
+          if (error instanceof Error && error.message.includes("tarif")) { await reloadServices(); setStep("service") }
+          if (error instanceof APIError && error.status === 409) { schedule.clear("Ce créneau vient d’être pris. Vos coordonnées sont conservées."); setStep("time") }
           setIsRedirectingToStripe(false)
           toast.error("Erreur lors du paiement", {
-            description: error.message || "Impossible de lancer le paiement Stripe.",
+            description: error instanceof Error && error.message ? error.message : "Impossible de lancer le paiement Stripe.",
             icon: <Icon icon="solar:danger-bold" className="w-5 h-5 text-red-500" />,
           })
           return
@@ -393,10 +419,10 @@ export function BookingFlow({ initialSalon, locale = "fr" }: BookingFlowProps) {
           },
         }
       )
-    } catch (error: any) {
-      if (error.message?.includes("tarif")) { await reloadServices(); setStep("service") }
-      if (error.status === 409) { schedule.clear("Ce créneau vient d’être pris. Vos coordonnées sont conservées."); setStep("time") }
-      if (!mutationStarted) toast.error(error.message || "Impossible de confirmer le rendez-vous. Réessayez.")
+    } catch (error) {
+      if (error instanceof Error && error.message.includes("tarif")) { await reloadServices(); setStep("service") }
+      if (error instanceof APIError && error.status === 409) { schedule.clear("Ce créneau vient d’être pris. Vos coordonnées sont conservées."); setStep("time") }
+      if (!mutationStarted) toast.error(error instanceof Error && error.message ? error.message : "Impossible de confirmer le rendez-vous. Réessayez.")
     } finally { submitLock.current = false; setIsSubmitting(false) }
   }
 
@@ -423,15 +449,20 @@ export function BookingFlow({ initialSalon, locale = "fr" }: BookingFlowProps) {
     )
   }
 
-  const flowCardClass = "animate-in fade-in duration-300 gap-3 border-0 bg-transparent px-0 py-0 shadow-none sm:gap-6 sm:rounded-xl sm:border sm:border-primary/10 sm:bg-card/70 sm:p-6 md:p-8"
-  const flowTitleClass = "mb-1 text-[1.12rem] font-semibold leading-tight sm:text-2xl"
-  const flowSubtitleClass = "mb-3 text-[0.82rem] leading-5 text-muted-foreground sm:mb-6 sm:text-base sm:leading-6"
+  const flowCardClass = "gap-3 border-0 bg-transparent px-0 py-0 shadow-none sm:gap-4 sm:border sm:bg-card sm:p-7"
+  const flowTitleClass = "temples-display text-3xl font-semibold leading-tight sm:text-4xl"
+  const flowSubtitleClass = "mb-1 text-sm leading-6 text-muted-foreground"
   const flowActionsClass = "mt-4 flex flex-col-reverse gap-2.5 sm:mt-8 sm:flex-row sm:justify-between"
 
   return (
-    <div ref={containerRef} className="mx-auto w-full max-w-2xl px-0 pb-2 pt-2 sm:p-4 scroll-mt-28">
+    <div ref={containerRef} className="mx-auto w-full scroll-mt-28">
       <fieldset disabled={isSubmitting || isRedirectingToStripe} className="min-w-0">
       <StepIndicator currentStep={stepIndex} totalSteps={5} stepLabels={stepLabels} />
+      {step !== "salon" && currentSalon && (
+        <p className="mb-5 text-center text-base font-medium text-primary">
+          {salonName(currentSalon.name)} · {currentSalon.city.trim()}
+        </p>
+      )}
 
       {/* Step 1: Select Salon */}
       {step === "salon" && (
@@ -449,44 +480,24 @@ export function BookingFlow({ initialSalon, locale = "fr" }: BookingFlowProps) {
               ))}
             </div>
           ) : (
-            <RadioGroup value={data.salon} onValueChange={handleSalonChange}>
-              <div className="space-y-2">
+            <RadioGroup value={data.salon} onValueChange={handleSalonChange} aria-label="Choisir un temple">
+              <div className="grid gap-3 sm:grid-cols-2">
                 {salons?.map((salon) => (
-                  <div
+                  <label
                     key={salon.id}
-                    onClick={() => handleSalonChange(salon.id)}
-                    className={`rounded-xl border px-3 py-2.5 transition-all cursor-pointer sm:rounded-[1.35rem] sm:p-5 ${
-                      data.salon === salon.id
-                        ? "border-primary bg-primary/10 shadow-[0_10px_24px_rgba(214,171,89,0.08)]"
-                        : "bg-card/65 hover:bg-muted hover:border-primary"
-                    }`}
+                    htmlFor={salon.id}
+                    className="flex min-w-0 cursor-pointer items-center gap-3 rounded-lg border bg-card p-3 hover:border-primary/60 has-[[data-state=checked]]:border-primary has-[[data-state=checked]]:bg-primary/10"
                   >
-                    <Label htmlFor={salon.id} className="block cursor-pointer pointer-events-none">
-                      <div className="flex items-start gap-3">
-                        <RadioGroupItem value={salon.id} id={salon.id} className="mt-1 shrink-0 pointer-events-none" />
-                        <div className="min-w-0 flex-1">
-                          <div className="text-[0.92rem] font-semibold leading-tight break-words text-foreground sm:text-[1.35rem]">
-                            {salon.name}
-                          </div>
-                          <div className="mt-2 space-y-1.5 sm:mt-3 sm:space-y-2">
-                            <p className="text-xs leading-5 break-words text-muted-foreground sm:text-[0.95rem] sm:leading-6">
-                              {salon.address}
-                            </p>
-                            <p className="text-xs font-medium text-foreground/90 sm:text-sm">
-                              {salon.city}
-                            </p>
-                            {salon.phone ? (
-                              <div className="pt-1">
-                                <span className="inline-flex w-fit rounded-full border border-primary/20 bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium text-primary whitespace-nowrap sm:px-3 sm:py-1 sm:text-xs">
-                                  {salon.phone}
-                                </span>
-                              </div>
-                            ) : null}
-                          </div>
-                        </div>
-                      </div>
-                    </Label>
-                  </div>
+                    <span className="relative size-16 shrink-0 overflow-hidden rounded-md">
+                      <SalonPhoto src={salonPhotos(salon)[0]} alt="" sizes="64px" />
+                    </span>
+                    <span className="min-w-0 flex-1 break-words">
+                      <span className="block text-base font-semibold">{salonName(salon.name)}</span>
+                      <span className="mt-0.5 block text-sm leading-5 text-muted-foreground">{salonAddress(salon)}</span>
+                      {salon.phone && <span className="mt-1 block text-xs text-primary">{salon.phone}</span>}
+                    </span>
+                    <RadioGroupItem value={salon.id} id={salon.id} />
+                  </label>
                 ))}
               </div>
             </RadioGroup>
@@ -526,14 +537,14 @@ export function BookingFlow({ initialSalon, locale = "fr" }: BookingFlowProps) {
                 <span className="mt-1 text-xs text-muted-foreground">{index + 1}.</span>
                 <div className="min-w-0 flex-1">
                   <p className="break-words text-sm font-medium">{service.name}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">{service.duration_minutes} min · {((service.price_cents || 0) / 100).toFixed(2)} €</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{service.duration_minutes} min · {servicePrice(service.price_cents)}</p>
                 </div>
                 <Button type="button" variant="ghost" size="icon" className="h-11 w-11 shrink-0" aria-label={`Retirer ${service.name}`} onClick={() => handleServiceChange(service.id)}><X className="h-4 w-4" /></Button>
               </li>)}
             </ol>
             <div role="status" aria-live="polite" className="border-t border-primary/20 pt-3">
               <p className="text-sm text-muted-foreground">Durée et prix total</p>
-              <p className="mt-1 font-semibold text-primary">{currentService.duration_minutes} min · {((currentService.price_cents || 0) / 100).toFixed(2)} €</p>
+              <p className="mt-1 font-semibold text-primary">{currentService.duration_minutes} min · {servicePrice(currentService.price_cents)}</p>
             </div>
             <p className="text-xs leading-5 text-muted-foreground">Les soins se suivent, avec la même équipe. Les créneaux proposés couvrent toute la durée du rendez-vous.{data.serviceIds.length > 1 ? " Règlement en ligne ou sur place." : ""}</p>
             {!isAddingService && additionalServices.length > 0 && <Button type="button" variant="outline" className="h-auto min-h-11 w-full whitespace-normal" aria-expanded={false} aria-controls="additional-service-catalog" onClick={() => setIsAddingService(true)} disabled={servicesLoading}>
@@ -547,7 +558,7 @@ export function BookingFlow({ initialSalon, locale = "fr" }: BookingFlowProps) {
               <h3 className="font-semibold">Ajouter un soin à la suite</h3>
               <p className="mt-1 text-sm text-muted-foreground">Choisissez une prestation compatible. Elle sera ajoutée après les soins déjà sélectionnés.</p>
             </div>}
-            {servicesLoading ? (
+            {salonsLoading || servicesLoading ? (
               <div role="status" className="space-y-3" aria-label="Chargement des prestations">
                 {[1, 2, 3].map(i => <div key={i} className="h-20 animate-pulse rounded-lg border bg-muted/30" />)}
               </div>
@@ -663,81 +674,32 @@ export function BookingFlow({ initialSalon, locale = "fr" }: BookingFlowProps) {
               />
             </div>
             <div>
-              <Label className="font-semibold">Paiement</Label>
+              <p id="payment-title" className="font-semibold">Paiement</p>
               <RadioGroup
+                aria-labelledby="payment-title"
                 value={data.paymentOption}
-                onValueChange={(value: "stripe" | "on_site" | "pack") => updateData({ paymentOption: value })}
-                className="mt-3 space-y-3"
+                onValueChange={(value: BookingData["paymentOption"]) => updateData({
+                  paymentOption: value,
+                  clientPackId: value === "pack" ? data.clientPackId : "",
+                })}
+                className="mt-3"
               >
-                <div
-                  onClick={() => updateData({ paymentOption: "stripe" })}
-                  className={`cursor-pointer rounded-xl border px-3 py-2.5 transition-all sm:rounded-2xl sm:p-4 ${
-                    data.paymentOption === "stripe"
-                      ? "border-primary bg-primary/10"
-                      : "bg-card/65 hover:bg-muted hover:border-primary"
-                  }`}
-                >
-                  <Label htmlFor="payment-stripe" className="pointer-events-none flex cursor-pointer items-start gap-3">
-                    <RadioGroupItem value="stripe" id="payment-stripe" className="mt-1 shrink-0 pointer-events-none" />
-                    <div className="min-w-0 flex-1">
-                      <div className="text-sm font-medium sm:text-base">Payer maintenant</div>
-                      <div className="text-xs leading-5 text-muted-foreground sm:text-sm sm:leading-6">Paiement en ligne sécurisé avec Stripe.</div>
-                    </div>
-                  </Label>
-                </div>
-                <div
-                  onClick={() => eligiblePacks.length > 0 && updateData({ paymentOption: "pack" })}
-                  className={`rounded-xl border px-3 py-2.5 transition-all sm:rounded-2xl sm:p-4 ${
-                    data.paymentOption === "pack"
-                      ? "border-primary bg-primary/10"
-                      : "bg-card/65 hover:bg-muted hover:border-primary"
-                  } ${eligiblePacks.length === 0 ? "opacity-50" : "cursor-pointer"}`}
-                >
-                  <Label htmlFor="payment-pack" className="pointer-events-none flex cursor-pointer items-start gap-3">
-                    <RadioGroupItem value="pack" id="payment-pack" className="mt-1 shrink-0 pointer-events-none" disabled={eligiblePacks.length === 0} />
-                    <div className="min-w-0 flex-1">
-                      <div className="text-sm font-medium sm:text-base">Utiliser un forfait</div>
-                      <div className="text-xs leading-5 text-muted-foreground sm:text-sm sm:leading-6">
-                        {eligiblePacks.length > 0
-                          ? `${eligiblePacks.length} forfait(s) compatible(s) disponible(s).`
-                          : "Aucun forfait utilisable pour cette prestation. Les forfaits impayés ou bloqués ne sont pas proposés."}
-                      </div>
-                    </div>
-                  </Label>
-                </div>
-                {data.paymentOption === "pack" && eligiblePacks.length > 0 && (
-                  <div className="space-y-2 sm:pl-3">
-                    {eligiblePacks.map((clientPack) => (
-                      <div
-                        key={clientPack.id}
-                        onClick={() => updateData({ clientPackId: clientPack.id })}
-                        className={`cursor-pointer rounded-xl border p-3 ${data.clientPackId === clientPack.id ? "border-primary bg-primary/10" : "bg-card/65"}`}
-                      >
-                        <p className="font-medium break-words">{clientPack.pack?.name}</p>
-                        <p className="text-sm text-muted-foreground">
-                          {clientPack.remaining_sessions} / {clientPack.total_sessions} séance(s) restante(s)
-                        </p>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                <div
-                  onClick={() => updateData({ paymentOption: "on_site" })}
-                  className={`cursor-pointer rounded-xl border px-3 py-2.5 transition-all sm:rounded-2xl sm:p-4 ${
-                    data.paymentOption === "on_site"
-                      ? "border-primary bg-primary/10"
-                      : "bg-card/65 hover:bg-muted hover:border-primary"
-                  }`}
-                >
-                  <Label htmlFor="payment-on-site" className="pointer-events-none flex cursor-pointer items-start gap-3">
-                    <RadioGroupItem value="on_site" id="payment-on-site" className="mt-1 shrink-0 pointer-events-none" />
-                    <div className="min-w-0 flex-1">
-                      <div className="text-sm font-medium sm:text-base">Payer sur place</div>
-                      <div className="text-xs leading-5 text-muted-foreground sm:text-sm sm:leading-6">Le rendez-vous est créé comme non payé.</div>
-                    </div>
-                  </Label>
-                </div>
+                <PaymentOption value="stripe" title="Payer maintenant" description="Paiement en ligne sécurisé avec Stripe." />
+                <PaymentOption value="on_site" title="Payer sur place" description="Réglez votre soin au salon le jour du rendez-vous." />
+                <PaymentOption value="pack" title="Utiliser un forfait" disabled={!eligiblePacks.length}
+                  description={eligiblePacks.length
+                    ? `${eligiblePacks.length} forfait${eligiblePacks.length > 1 ? "s compatibles" : " compatible"}`
+                    : "Aucun forfait disponible pour ce soin."} />
               </RadioGroup>
+              {data.paymentOption === "pack" && eligiblePacks.length > 0 && (
+                <RadioGroup aria-label="Forfait à utiliser" className="mt-3 sm:pl-3"
+                  value={data.clientPackId} onValueChange={clientPackId => updateData({ clientPackId })}>
+                  {eligiblePacks.map(clientPack => (
+                    <PaymentOption key={clientPack.id} value={clientPack.id} title={clientPack.pack?.name || "Forfait"}
+                      description={`${clientPack.remaining_sessions} séance${clientPack.remaining_sessions > 1 ? "s restantes" : " restante"} sur ${clientPack.total_sessions}`} />
+                  ))}
+                </RadioGroup>
+              )}
             </div>
           </div>
           <div className={flowActionsClass}>
@@ -766,11 +728,11 @@ export function BookingFlow({ initialSalon, locale = "fr" }: BookingFlowProps) {
           <div className="mb-4 space-y-3 rounded-xl border border-border/70 bg-card/55 p-3 sm:mb-6 sm:space-y-4 sm:rounded-2xl sm:p-6">
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2 sm:gap-4">
               <div>
-                <p className="text-xs text-muted-foreground sm:text-sm">{t(locale, "booking.step1_title")}</p>
-                <p className="text-sm font-semibold sm:text-lg">{currentSalon?.name}</p>
+                <p className="text-xs text-muted-foreground sm:text-sm">Salon</p>
+                <p className="text-sm font-semibold sm:text-lg">{currentSalon && salonName(currentSalon.name)}</p>
               </div>
               <div>
-                <p className="text-xs text-muted-foreground sm:text-sm">{t(locale, "booking.step2_title")}</p>
+                <p className="text-xs text-muted-foreground sm:text-sm">Soins</p>
                 <p className="text-sm font-semibold sm:text-lg">{currentService?.name}</p>
               </div>
               <div>
@@ -780,7 +742,7 @@ export function BookingFlow({ initialSalon, locale = "fr" }: BookingFlowProps) {
                 </p>
               </div>
               <div>
-                <p className="text-xs text-muted-foreground sm:text-sm">{t(locale, "booking.select_therapist")}</p>
+                <p className="text-xs text-muted-foreground sm:text-sm">Équipe</p>
                 {selectedEmployees.length > 0 ? (
                   <div className="space-y-2">
                     {selectedEmployees.map((employee) => (
@@ -796,7 +758,7 @@ export function BookingFlow({ initialSalon, locale = "fr" }: BookingFlowProps) {
                 )}
               </div>
               <div>
-                <p className="text-xs text-muted-foreground sm:text-sm">{t(locale, "booking.step3_title")}</p>
+                <p className="text-xs text-muted-foreground sm:text-sm">Date et heure</p>
                 <p className="text-sm font-semibold sm:text-lg">
                   {new Date(data.date).toLocaleDateString("fr-FR")} à {data.time}
                 </p>
@@ -810,7 +772,7 @@ export function BookingFlow({ initialSalon, locale = "fr" }: BookingFlowProps) {
               <div>
                 <p className="text-xs text-muted-foreground sm:text-sm">Paiement</p>
                 <p className="text-sm font-semibold sm:text-lg">
-                  {data.paymentOption === "stripe" ? "Stripe" : data.paymentOption === "pack" ? "Forfait" : "Sur place"}
+                  {data.paymentOption === "stripe" ? "En ligne avec Stripe" : data.paymentOption === "pack" ? "Forfait" : "Sur place"}
                 </p>
               </div>
             </div>
@@ -818,20 +780,18 @@ export function BookingFlow({ initialSalon, locale = "fr" }: BookingFlowProps) {
             {/* Price */}
             <div className="flex flex-col gap-2 border-t pt-4 sm:flex-row sm:items-center sm:justify-between">
               <span className="text-sm font-semibold sm:text-lg">{t(locale, "booking.price")}</span>
-              <span className="text-xl font-bold text-primary sm:text-2xl">{currentService ? ((currentService.price_cents || 0) / 100).toFixed(2) : '0.00'}€</span>
+              <span className="text-xl font-bold text-primary sm:text-2xl">{servicePrice(currentService?.price_cents ?? 0)}</span>
             </div>
           </div>
 
-          {/* Confirmation Info */}
-          <div className="bg-accent/12 p-4 rounded-lg mb-6 border border-accent/30">
-            <p className="text-sm">
-              <strong>✓ {t(locale, "booking.confirmation_sent")}:</strong> {data.phone}
-            </p>
-            {data.email && (
-              <p className="text-sm mt-2">
-                <strong>✓ {t(locale, "booking.email")}:</strong> {data.email}
-              </p>
-            )}
+          <div className="mb-3 space-y-2 break-words rounded-xl bg-muted/60 p-4 text-sm leading-6">
+            <p className="font-medium">Coordonnées de confirmation</p>
+            <p>{data.phone}{data.email && <><br />{data.email}</>}</p>
+            <p className="border-t pt-3">{data.date === todayInParis ? MANAGEMENT_DAY_BLOCKED : MANAGEMENT_RULE}</p>
+            {data.paymentOption === "stripe" && data.date !== todayInParis && <>
+              <p>{MANAGEMENT_STRIPE_REFUND}</p>
+              <p className="text-muted-foreground">{STRIPE_REFUND_BANK_DELAY}</p>
+            </>}
           </div>
 
           <div className="flex flex-col-reverse sm:flex-row justify-between gap-3">

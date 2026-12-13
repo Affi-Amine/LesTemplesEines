@@ -9,11 +9,28 @@ import { Navbar } from "@/components/navbar"
 import { FlowOutcomeHero } from "@/components/flow-outcome-hero"
 import { useTranslations } from "@/lib/i18n/use-translations"
 import { fetchAPI } from "@/lib/api/client"
-import { CheckCircle, Calendar, Clock, MapPin, User, Phone, Mail, ArrowLeft, Plus } from "lucide-react"
+import { Calendar, Clock, MapPin, User, Phone, Mail, ArrowLeft, Plus } from "lucide-react"
+import type { Client, Salon, Service, Staff } from "@/lib/types/database"
+import { salonAddress, salonName } from "@/lib/salons/presentation"
+import { servicePrice } from "@/lib/services/catalog"
 import { formatInTimeZone } from "date-fns-tz"
 import { fr } from "date-fns/locale"
 import Link from "next/link"
 import { useQuery } from "@tanstack/react-query"
+
+type BookingDetails = {
+  reference?: string
+  salon: Pick<Salon, "name" | "address" | "city">
+  service: Pick<Service, "name" | "duration_minutes" | "price_cents">
+  staff?: Pick<Staff, "first_name" | "last_name"> | null
+  start_time: string
+  client: Pick<Client, "first_name" | "last_name" | "phone" | "email">
+}
+
+type CheckoutStatus = {
+  status: "open" | "completed" | "failed"
+  appointment?: BookingDetails & { id: string }
+}
 
 function BookingSuccessContent() {
   const searchParams = useSearchParams()
@@ -22,70 +39,53 @@ function BookingSuccessContent() {
   const sessionId = searchParams.get("session_id")
   const checkoutState = searchParams.get("checkout")
 
-  // Get booking details from URL params or localStorage
-  const [bookingDetails, setBookingDetails] = useState<any>(null)
-  const { data: checkoutStatus } = useQuery({
+  // Stripe sessions use the matching appointment, never a previous booking from this browser.
+  const [localBooking, setLocalBooking] = useState<BookingDetails | null>(null)
+  const { data: checkoutStatus, isError } = useQuery({
     queryKey: ["booking-checkout-status", sessionId],
-    queryFn: () => fetchAPI<any>(`/stripe/checkout-status?session_id=${sessionId}`),
+    queryFn: () => fetchAPI<CheckoutStatus>(`/stripe/checkout-status?session_id=${sessionId}`),
     enabled: Boolean(sessionId),
     refetchInterval: (query) => query.state.data?.status === "open" ? 3000 : false,
   })
 
   useEffect(() => {
     setMounted(true)
-    
-    // Try to get booking details from localStorage (set by booking flow)
+    if (sessionId || checkoutState) return
     const storedBooking = localStorage.getItem("lastBooking")
     if (storedBooking) {
       try {
-        setBookingDetails(JSON.parse(storedBooking))
+        setLocalBooking(JSON.parse(storedBooking))
       } catch (error) {
         console.error("Error parsing booking details:", error)
       }
     }
-  }, [])
+  }, [sessionId, checkoutState])
 
-  useEffect(() => {
-    if (checkoutStatus?.appointment) {
-      setBookingDetails({
-        reference: checkoutStatus.appointment.id,
-        salon: checkoutStatus.appointment.salon,
-        service: checkoutStatus.appointment.service,
-        staff: checkoutStatus.appointment.staff,
-        start_time: checkoutStatus.appointment.start_time,
-        client: checkoutStatus.appointment.client,
-      })
-    }
-  }, [checkoutStatus])
+  const appointment = checkoutStatus?.appointment
+  const bookingDetails = sessionId
+    ? appointment && { ...appointment, reference: appointment.id }
+    : localBooking
 
-  if (!mounted) {
-    return null // Prevent hydration mismatch
-  }
+  if (!mounted) return <LoadingFallback />
 
-  const heroStatus = checkoutState === "cancel"
-    ? "error"
-    : checkoutState === "success" && checkoutStatus?.status === "open"
-      ? "pending"
-      : "success"
-
-  const heroTitle = checkoutState === "cancel"
-    ? "Paiement annulé"
-    : checkoutState === "success" && checkoutStatus?.status === "open"
-      ? "Réservation en cours de finalisation"
-      : t("booking.success_title")
-
-  const heroDescription = checkoutState === "cancel"
-    ? "Le paiement a été interrompu avant la confirmation finale. Aucun rendez-vous payé n’a été créé."
-    : checkoutState === "success" && checkoutStatus?.status === "open"
-      ? "Votre paiement est bien reçu. Nous finalisons encore la réservation avec Stripe avant l’envoi définitif."
-      : t("booking.success_message")
-
-  const heroHelper = bookingDetails?.client?.phone
-    ? `Un SMS de confirmation est prévu sur le ${bookingDetails.client.phone}.`
-    : "Conservez cette page le temps de recevoir votre confirmation."
+  const cancelled = checkoutState === "cancel"
+  const pending = Boolean(sessionId) && !isError && (!checkoutStatus || checkoutStatus.status === "open")
+  const confirmed = Boolean(bookingDetails?.reference) && (sessionId ? checkoutStatus?.status === "completed" : !checkoutState)
+  const heroStatus = cancelled ? "error" : pending ? "pending" : confirmed ? "success" : "error"
+  const heroTitle = cancelled ? "Paiement annulé"
+    : pending ? "Vérification de la réservation"
+    : confirmed ? t("booking.success_title")
+    : "Réservation à vérifier"
+  const heroDescription = cancelled ? "Le paiement a été interrompu. Vous pouvez reprendre la réservation."
+    : pending ? "Nous attendons la confirmation de votre rendez-vous. Cette page se mettra à jour automatiquement."
+    : confirmed ? t("booking.success_subtitle")
+    : "Nous n’avons pas pu vérifier votre réservation. Contactez le salon avant de réserver à nouveau."
+  const heroHelper = heroStatus === "success" && bookingDetails?.client?.phone
+    ? `Un SMS de confirmation est prévu au ${bookingDetails.client.phone}.`
+    : undefined
 
   return (
-    <main className="min-h-screen bg-background">
+    <main className="temples-site">
       <Navbar />
       
       <div className="py-12">
@@ -93,17 +93,17 @@ function BookingSuccessContent() {
           <div className="mb-8">
             <FlowOutcomeHero
               status={heroStatus}
-              eyebrow={checkoutState === "cancel" ? "Réservation" : "Rendez-vous confirmé"}
+              eyebrow="Votre rendez-vous"
               title={heroTitle}
               description={heroDescription}
               helper={heroHelper}
             />
           </div>
 
-          <div className="grid lg:grid-cols-2 gap-8 mb-12">
+          {heroStatus === "success" && <div className="mb-12 grid gap-8 min-[58rem]:grid-cols-2">
             {/* Booking Details */}
             <Card className="p-6 sm:p-8">
-              <h2 className="text-2xl font-semibold mb-6 flex items-center">
+              <h2 className="temples-display text-3xl font-semibold flex items-center">
                 <Calendar className="w-6 h-6 mr-3 text-primary" />
                 {t("booking.appointment_details")}
               </h2>
@@ -111,9 +111,9 @@ function BookingSuccessContent() {
               {bookingDetails ? (
                 <div className="space-y-4">
                   {bookingDetails.reference && (
-                    <div className="flex items-center justify-between py-3 border-b">
+                    <div className="flex flex-wrap items-center justify-between gap-2 py-3 border-b">
                       <span className="font-medium">{t("booking.booking_reference")}</span>
-                      <span className="text-primary font-mono">{bookingDetails.reference}</span>
+                      <span className="break-all font-mono text-sm text-primary">{bookingDetails.reference}</span>
                     </div>
                   )}
                   
@@ -121,9 +121,9 @@ function BookingSuccessContent() {
                     <div className="flex items-start py-3 border-b">
                       <MapPin className="w-5 h-5 mr-3 text-muted-foreground mt-0.5" />
                       <div>
-                        <div className="font-medium">{bookingDetails.salon.name}</div>
+                        <div className="font-medium">{salonName(bookingDetails.salon.name)}</div>
                         <div className="text-sm break-words text-muted-foreground">
-                          {bookingDetails.salon.address}, {bookingDetails.salon.city}
+                          {salonAddress(bookingDetails.salon)}
                         </div>
                       </div>
                     </div>
@@ -137,7 +137,7 @@ function BookingSuccessContent() {
                       <div>
                         <div className="font-medium">{bookingDetails.service.name}</div>
                         <div className="text-sm text-muted-foreground">
-                          {bookingDetails.service.duration_minutes} min • €{(bookingDetails.service.price_cents / 100).toFixed(2)}
+                          {bookingDetails.service.duration_minutes} min · {servicePrice(bookingDetails.service.price_cents)}
                         </div>
                       </div>
                     </div>
@@ -149,9 +149,6 @@ function BookingSuccessContent() {
                       <div>
                         <div className="font-medium">
                           {bookingDetails.staff.first_name} {bookingDetails.staff.last_name}
-                        </div>
-                        <div className="text-sm text-muted-foreground capitalize">
-                          {bookingDetails.staff.role}
                         </div>
                       </div>
                     </div>
@@ -190,7 +187,7 @@ function BookingSuccessContent() {
                       {bookingDetails.client.email && (
                         <div className="flex items-center py-3">
                           <Mail className="w-5 h-5 mr-3 text-muted-foreground" />
-                          <div className="font-medium">{bookingDetails.client.email}</div>
+                          <div className="min-w-0 break-all font-medium">{bookingDetails.client.email}</div>
                         </div>
                       )}
                     </>
@@ -206,7 +203,7 @@ function BookingSuccessContent() {
 
             {/* What's Next */}
             <Card className="p-6 sm:p-8">
-              <h2 className="text-2xl font-semibold mb-6">
+              <h2 className="temples-display text-3xl font-semibold">
                 {t("booking.what_next")}
               </h2>
               
@@ -250,7 +247,7 @@ function BookingSuccessContent() {
                 </div>
               </div>
             </Card>
-          </div>
+          </div>}
 
           {/* Action Buttons */}
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
@@ -261,12 +258,16 @@ function BookingSuccessContent() {
               </Link>
             </Button>
             
-            <Button asChild size="lg" className="w-full sm:min-w-[200px] sm:w-auto">
-              <Link href="/book" className="flex items-center">
-                <Plus className="w-5 h-5 mr-2" />
-                {t("booking.book_another")}
-              </Link>
-            </Button>
+            {heroStatus === "error" && !cancelled ? (
+              <Button asChild size="lg"><Link href="/contact">Contacter un salon</Link></Button>
+            ) : !pending && (
+              <Button asChild size="lg" className="w-full sm:min-w-[200px] sm:w-auto">
+                <Link href="/book">
+                  <Plus className="size-5" />
+                  {cancelled ? "Reprendre la réservation" : t("booking.book_another")}
+                </Link>
+              </Button>
+            )}
           </div>
         </div>
       </div>
@@ -278,7 +279,7 @@ function BookingSuccessContent() {
 
 function LoadingFallback() {
   return (
-    <main className="min-h-screen bg-background">
+    <main className="temples-site">
       <Navbar />
       <div className="py-12">
         <div className="max-w-4xl mx-auto px-4">

@@ -1,0 +1,337 @@
+@layer components {
+  .temples-site {
+    color-scheme: light;
+    --background: #f9f6ef;
+    --foreground: #2b211b;
+    --card: #fffdf9;
+    --card-foreground: var(--foreground);
+    --muted: #eee8dd;
+    --muted-foreground: #6b6056;
+    --primary: #78512b;
+    --primary-foreground: #fffaf0;
+    --secondary: #e8dfd0;
+    --secondary-foreground: #35281e;
+    --accent: #eee5d6;
+    --accent-foreground: #432d1b;
+    --input: #d3c7b5;
+    --border: #dfd6c9;
+    --ring: #94703f;
+    --destructive: #b12d1f;
+    background: var(--background);
+    color: var(--foreground);
+  }
+
+  main.temples-site {
+    min-height: 100svh;
+  }
+
+  .temples-dark {
+    color-scheme: dark;
+    --background: #191510;
+    --foreground: #fffaf2;
+    --muted-foreground: #d1c7bb;
+    --primary: #e4c38b;
+    --primary-foreground: #241a0f;
+    --border: #fff4dc29;
+    color: var(--foreground);
+    background-color: var(--background);
+  }
+
+  .temples-display {
+    font-family: var(--font-temples), Georgia, serif;
+  }
+
+  .site-width {
+    width: min(89%, 1280px);
+    margin-inline: auto;
+  }
+
+  .site-section {
+    padding-block: clamp(3.5rem, 6vw, 6.25rem);
+    scroll-margin-top: 4.5rem;
+  }
+
+  .site-intro {
+    padding-block: clamp(2.5rem, 4vw, 4.5rem) clamp(2rem, 3vw, 3rem);
+    text-align: center;
+  }
+
+  .site-heading {
+    font-family: var(--font-temples), Georgia, serif;
+    font-weight: 600;
+    font-size: clamp(2.5rem, 4.2vw, 4.25rem);
+    line-height: 1.04;
+    letter-spacing: -.035em;
+    text-wrap: balance;
+  }
+
+  .site-kicker {
+    display: flex;
+    align-items: center;
+    gap: .9rem;
+    color: var(--primary);
+    font-size: .71rem;
+    line-height: 1.5;
+    font-weight: 600;
+    letter-spacing: .18em;
+    text-transform: uppercase;
+  }
+
+  .site-kicker::before,
+  .site-kicker.centered::after {
+    content: "";
+    width: 2rem;
+    height: 1px;
+    background: currentColor;
+    opacity: .7;
+  }
+
+  .site-kicker.centered {
+    justify-content: center;
+  }
+
+  .site-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .75rem;
+    min-height: 3.125rem;
+    padding: .8rem 1.6rem;
+    border-radius: .45rem;
+    background: var(--foreground);
+    color: var(--background);
+    font-weight: 550;
+    font-size: .9375rem;
+    line-height: 1.35;
+    text-align: center;
+    transition: background-color .2s, color .2s, border-color .2s;
+  }
+
+  .site-action:hover {
+    background: #593f2b;
+  }
+
+  .temples-dark .site-action {
+    background: var(--primary);
+    color: var(--primary-foreground);
+  }
+
+  .temples-dark .site-action:hover {
+    background: #f2d5a5;
+  }
+
+  .site-action.secondary,
+  .temples-dark .site-action.secondary {
+    background: transparent;
+    border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
+    color: var(--foreground);
+  }
+
+  .site-action.secondary:hover {
+    background: color-mix(in srgb, currentColor 8%, transparent);
+    border-color: currentColor;
+  }
+
+  .site-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .55rem;
+    color: var(--primary);
+    font-weight: 550;
+    font-size: .9375rem;
+    min-height: 44px;
+    text-underline-offset: .3em;
+  }
+
+  .site-link:hover {
+    text-decoration: underline;
+  }
+
+  .temples-site :where(a, button, summary):focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 3px;
+  }
+
+  .temples-site :where(button, summary):not(:disabled) {
+    cursor: pointer;
+  }
+
+  .temples-site :where([data-slot="input"], [data-slot="button"]) {
+    min-height: 44px;
+  }
+
+  .temples-hero {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    min-height: clamp(34rem, min(76svh, 52vw), 51rem);
+    background-color: #170f09;
+    padding-block: clamp(4rem, 6vw, 7rem);
+  }
+
+  .temples-hero-photo {
+    position: absolute;
+    z-index: -1;
+    inset: 0 0 0 auto;
+    width: min(74%, 1150px);
+    mask-image: linear-gradient(90deg, transparent, #0006 18%, #000 48%);
+  }
+
+  .temples-hero-photo img {
+    object-fit: cover;
+    object-position: 55% 34%;
+  }
+
+  .temples-hero h1 {
+    font-family: var(--font-temples), Georgia, serif;
+    font-weight: 500;
+    font-size: clamp(4rem, 6.45vw, 6.65rem);
+    line-height: .96;
+    letter-spacing: -.046em;
+  }
+
+  .temples-hero-copy {
+    max-width: 57%;
+  }
+
+  .temples-hero-copy p {
+    max-width: min(30rem, 85%);
+    color: #eee4d8;
+    font-size: clamp(1rem, 1.2vw, 1.15rem);
+    line-height: 1.65;
+    text-wrap: pretty;
+  }
+
+  .salon-grid {
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: var(--card-gap);
+    --card-gap: clamp(1.25rem, 2vw, 2rem);
+    --columns: 3;
+  }
+
+  .salon-grid > article {
+    width: calc((100% - (var(--columns) - 1) * var(--card-gap)) / var(--columns));
+  }
+
+  .gallery-strip {
+    /* Fit whole thumbnails between the two arrows and the counter. */
+    max-width: calc(round(down, 100% - 10.25rem + 4px, 3rem) - 4px);
+  }
+
+  @media (max-width: 639px) {
+    .gallery-strip {
+      max-width: calc(round(down, 100% - 9.5rem + 4px, 3rem) - 4px);
+    }
+  }
+
+  @media (max-width: 1023px) {
+    .site-width {
+      width: calc(100% - 3.5rem);
+    }
+
+    .salon-grid {
+      --columns: 2;
+    }
+
+    .temples-hero-photo {
+      mask-image: linear-gradient(90deg, transparent, #0006 26%, #000 58%);
+    }
+
+    .temples-hero h1 {
+      font-size: clamp(3rem, 6.6vw, 4rem);
+    }
+  }
+
+  @media (max-width: 767px) {
+    .temples-hero {
+      min-height: 0;
+      padding-block: clamp(16rem, 66vw, 22rem) 2.5rem;
+    }
+
+    .temples-hero-photo {
+      width: 100%;
+      height: clamp(23rem, 93vw, 32rem);
+      mask-image: linear-gradient(180deg, #000 36%, transparent 98%);
+    }
+
+    .temples-hero-photo img {
+      object-position: 60% 30%;
+    }
+
+    .temples-hero-copy {
+      max-width: 100%;
+      text-align: center;
+    }
+
+    .temples-hero h1 {
+      font-size: clamp(2.7rem, 11vw, 4.1rem);
+      line-height: 1;
+    }
+
+    .temples-hero-copy p {
+      max-width: 25rem;
+      margin-inline: auto;
+      font-size: .975rem;
+      line-height: 1.6;
+    }
+
+    .temples-hero .site-kicker {
+      justify-content: center;
+    }
+
+    .temples-hero .site-kicker::before {
+      display: none;
+    }
+
+    .temples-hero .site-action {
+      padding-inline: 1rem;
+    }
+  }
+
+  @media (max-width: 639px) {
+    .site-width {
+      width: calc(100% - 2.25rem);
+    }
+
+    .site-kicker {
+      font-size: .665rem;
+      letter-spacing: .155em;
+      gap: .65rem;
+    }
+
+    .site-kicker::before,
+    .site-kicker.centered::after {
+      width: 1.35rem;
+    }
+
+    .salon-grid {
+      --columns: 1;
+    }
+  }
+}
+
+.temples-site :where([data-slot="input"], textarea) {
+  background-color: var(--card);
+}
+
+.temples-site :where([data-slot="input"], textarea):not(:focus-visible) {
+  box-shadow: none;
+}
+
+.temples-site [data-slot="card"] {
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .temples-site *, .temples-site *::before, .temples-site *::after {
+    scroll-behavior: auto;
+    transition-duration: 0s;
+    animation-duration: 0s;
+  }
+}

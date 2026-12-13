@@ -104,11 +104,11 @@ export function AppointmentManagementPage() {
     } finally { lock.current = false; setBusy(false) }
   }
 
-  return <main className="min-h-screen px-4 py-6 sm:py-10">
+  return <main className="temples-site px-4 py-6 sm:py-10">
     <div className="mx-auto max-w-xl space-y-5">
       <header className="space-y-4">
-        <Link href="/" className="inline-block font-serif text-xl font-semibold text-primary">Les Temples</Link>
-        <div><h1 className="text-2xl font-semibold sm:text-3xl">Mon rendez-vous</h1><p className="mt-2 text-sm leading-6 text-muted-foreground">Retrouvez votre réservation et gérez-la simplement.</p></div>
+        <Link href="/" className="temples-display inline-block text-xl font-semibold text-primary">Les Temples</Link>
+        <div><h1 className="temples-display text-3xl font-semibold sm:text-4xl">Mon rendez-vous</h1><p className="mt-2 text-sm leading-6 text-muted-foreground">Retrouvez votre réservation et gérez-la simplement.</p></div>
       </header>
       {loading ? <Card className="flex items-center gap-3 p-6" role="status"><Loader2 className="h-5 w-5 animate-spin motion-reduce:animate-none" />Ouverture de votre rendez-vous…</Card> : error ?
         <Card className="space-y-4 p-5"><p role="alert">{error}</p><div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => void restore()}>Réessayer</Button><Button asChild><Link href="/nos-temples">Contacter un salon</Link></Button></div></Card> : booking ? <>

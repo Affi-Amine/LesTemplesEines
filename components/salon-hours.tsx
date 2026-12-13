@@ -1,59 +1,59 @@
-import { Card } from "@/components/ui/card"
-import { Clock } from "lucide-react"
+"use client"
 
-interface SalonHoursProps {
-  hours: Record<string, { open: string; close: string }>
+import { useEffect, useState } from "react"
+import { ChevronDown, Clock3 } from "lucide-react"
+import { formatInTimeZone } from "date-fns-tz"
+import { getOpeningHoursForDate, SCHEDULE_TIMEZONE, type SalonOpeningHours } from "@/lib/calendar/scheduling"
+
+const days = [
+  ["monday", "Lundi"], ["tuesday", "Mardi"], ["wednesday", "Mercredi"],
+  ["thursday", "Jeudi"], ["friday", "Vendredi"], ["saturday", "Samedi"], ["sunday", "Dimanche"],
+]
+
+type HoursProps = { hours?: SalonOpeningHours | null }
+
+export function TodayHours({ hours }: HoursProps) {
+  const [now, setNow] = useState<Date>()
+
+  useEffect(() => {
+    setNow(new Date())
+    const timer = window.setInterval(() => setNow(new Date()), 60_000)
+    return () => window.clearInterval(timer)
+  }, [])
+
+  if (!hours || !Object.keys(hours).length) return <span>Horaires sur demande</span>
+  if (!now) return <span aria-hidden="true">&nbsp;</span>
+  const today = getOpeningHoursForDate(hours, now)
+  if (!today) return <span>Fermé aujourd’hui</span>
+
+  const time = formatInTimeZone(now, SCHEDULE_TIMEZONE, "HH:mm")
+  const open = time >= today.open && time < today.close
+  return (
+    <span className="inline-flex items-center gap-2">
+      <span className={`size-1.5 rounded-full ${open ? "bg-[#517858]" : "bg-muted-foreground"}`} />
+      {open ? `Ouvert jusqu’à ${today.close}` : time < today.open ? `Ouverture à ${today.open}` : "Fermé pour aujourd’hui"}
+    </span>
+  )
 }
 
-export function SalonHours({ hours }: SalonHoursProps) {
-  const daysOrder = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
-  const dayLabels: Record<string, string> = {
-    monday: "Lundi",
-    tuesday: "Mardi",
-    wednesday: "Mercredi",
-    thursday: "Jeudi",
-    friday: "Vendredi",
-    saturday: "Samedi",
-    sunday: "Dimanche",
-  }
-
-  // If hours is not provided or is empty, don't render the section
-  if (!hours || Object.keys(hours).length === 0) {
-    return null
-  }
+export function SalonHours({ hours }: HoursProps) {
+  if (!hours || !Object.keys(hours).length) return null
 
   return (
-    <section className="py-16 bg-muted/30">
-      <div className="max-w-7xl mx-auto px-4">
-        <div className="mb-12">
-          <h2 className="text-3xl font-serif font-bold mb-2">Horaires d'ouverture</h2>
-          <p className="text-muted-foreground">Venez nous rendre visite pendant nos horaires d'ouverture</p>
-        </div>
-
-        <Card className="p-8 temple-frame rounded-[1.5rem]">
-          <div className="flex items-start gap-4 mb-6">
-            <Clock className="w-6 h-6 text-primary flex-shrink-0 mt-1" />
-            <div>
-              <h3 className="font-semibold text-lg mb-4">Planning hebdomadaire</h3>
-              <div className="grid md:grid-cols-2 gap-6">
-                {daysOrder.map((day) => {
-                  const dayHours = hours[day]
-                  if (!dayHours) return null
-
-                  return (
-                    <div key={day} className="flex justify-between items-center pb-3 border-b border-primary/10">
-                      <span className="font-medium">{dayLabels[day]}</span>
-                      <span className="text-muted-foreground">
-                        {dayHours.open} - {dayHours.close}
-                      </span>
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
+    <details className="group border-b">
+      <summary className="flex min-h-14 list-none items-center gap-3 text-sm font-medium [&::-webkit-details-marker]:hidden">
+        <Clock3 size={18} className="shrink-0 text-primary" aria-hidden="true" />
+        Horaires de la semaine
+        <ChevronDown size={18} className="ml-auto transition-transform group-open:rotate-180" aria-hidden="true" />
+      </summary>
+      <dl className="grid gap-2 pb-5 pl-8 text-sm">
+        {days.map(([day, label]) => (
+          <div key={day} className="flex justify-between gap-4">
+            <dt>{label}</dt>
+            <dd className="tabular-nums text-muted-foreground">{hours[day] ? `${hours[day].open} – ${hours[day].close}` : "Fermé"}</dd>
           </div>
-        </Card>
-      </div>
-    </section>
+        ))}
+      </dl>
+    </details>
   )
 }

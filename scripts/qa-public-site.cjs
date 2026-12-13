@@ -39,6 +39,12 @@ async function checkGrid(page, width, slider = false) {
   }
 }
 
+async function checkPublicServices(page) {
+  const categories = page.locator(".service-catalog > section > button")
+  await categories.first().waitFor()
+  assert.doesNotMatch((await categories.allTextContents()).join(" "), /offres?\s+sp[ée]ciales?/i)
+}
+
 async function checkMobileSelection(page, bookingPath) {
   await page.setViewportSize({ width: 375, height: 667 })
   await page.goto(new URL(bookingPath, base).href, { waitUntil: "domcontentloaded" })
@@ -46,6 +52,7 @@ async function checkMobileSelection(page, bookingPath) {
   const summary = page.getByRole("region", { name: "Prestations choisies" })
   for (const count of [1, 2]) {
     if (count === 2) await page.getByRole("button", { name: "Ajouter une prestation à la suite" }).tap()
+    await checkPublicServices(page)
     const toggle = lastCategory.locator("button[aria-expanded]")
     if (await toggle.getAttribute("aria-expanded") === "false") await toggle.tap()
     await lastCategory.locator("ul button").last().tap()
@@ -73,6 +80,8 @@ async function run() {
     await page.locator(".salon-grid article").first().locator("span[aria-hidden=true]").waitFor({ state: "detached" })
     const widths = [1440, 1100, 1024, 820, 640, 390, 320]
     await page.locator('.salon-viewport[data-ready="true"]').waitFor()
+    assert.equal(await page.locator(".temples-hero .site-kicker").textContent(), "Salons de massage en Île-de-France")
+    assert.equal(await page.locator('#services a[href*="offre-speciale"]').count(), 0)
     assert.deepEqual(await page.locator(".hero-actions a").evaluateAll(links => links.map(link => link.pathname)),
       ["/book", "/gift", "/forfaits"])
     assert.equal(await page.locator("main").evaluate(el => getComputedStyle(el).colorScheme), "dark")
@@ -114,6 +123,7 @@ async function run() {
     for (const salon of salons) {
       await page.goto(salon.detail, { waitUntil: "domcontentloaded" })
       await page.getByRole("heading", { name: salon.name, exact: true }).waitFor()
+      await checkPublicServices(page)
       assert.equal(await page.getByRole("link", { name: "Réserver dans ce salon" }).getAttribute("href"), salon.book)
       const gallery = page.locator('main [aria-roledescription="carrousel"]')
       await page.locator("main section").first().locator('span[aria-hidden=true]').waitFor({ state: "detached" })
@@ -133,6 +143,9 @@ async function run() {
       checked++
     }
     assert(checked > 0, "A gallery with at least two images is required")
+    await page.goto(new URL("/nos-prestations?soin=offre-speciale", base).href, { waitUntil: "domcontentloaded" })
+    await page.getByRole("heading", { level: 1, name: "Massages et soins" }).waitFor()
+    await checkPublicServices(page)
     await checkMobileSelection(page, salons[0].book)
     assert.deepEqual(errors, [])
     console.log("PASS", salons.length, "salons,", checked, "galleries, dark theme, carousel, grid, home actions and two-service mobile booking")

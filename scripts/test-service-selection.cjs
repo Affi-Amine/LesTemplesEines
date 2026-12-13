@@ -21,6 +21,7 @@ function load(file) {
 
 const { combineServices, getSelectedServiceIds, presentAppointmentServices } = load("lib/appointments/service-selection.ts")
 const { isGiftCardEligible } = load("lib/gift-cards.ts")
+const { groupServices, isPublicService } = load("lib/services/catalog.ts")
 
 const solo = { id: "huile-solo", name: "Massage huile chaude 1H", duration_minutes: 60, price_cents: 6500 }
 const duo = { id: "huile-duo", name: "Massage huile chaude DUO 1H", duration_minutes: 60, price_cents: 9000, required_staff_count: 2 }
@@ -72,3 +73,17 @@ for (const category of ["OFFRE Spéciale", "offre speciale", " Offre Spéciale "
   assert.equal(isGiftCardEligible({ category }), false, category)
 }
 console.log("PASS: the opening offers (45 €, 49 €, 90 € duo) cannot be bought as a gift card, however their category is written")
+
+// The same massage may appear at both the normal rate and an expired promotional rate.
+const standard = { ...solo, category: "Massage SOLO" }
+const offers = ["OFFRE Spéciale", " Offres  spéciales ", "offre-speciale", "OFFRES_SPECIALES"]
+  .map((category, i) => ({ ...solo, category, price_cents: 4900, id: "promo-" + i }))
+const groups = groupServices([...offers, standard])
+assert.equal(groups.length, 1)
+assert.equal(groups[0].key, "massage-solo")
+assert.equal(groups[0].items.length, 1)
+assert.equal(groups[0].items[0], standard)
+assert.equal(groupServices(offers).length, 0)
+assert.equal(isPublicService({ category: null }), true)
+assert.equal(isPublicService({ category: "Spécifique" }), true)
+console.log("PASS: public catalogues hide expired special offers and retain regular services with the same name")

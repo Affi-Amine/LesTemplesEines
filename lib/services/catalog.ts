@@ -11,8 +11,12 @@ function categoryKey(value: string) {
   return value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().replace(/\s+/g, "-")
 }
 
+// The expired rates still exist for past bookings and gift cards.
+export function isPublicService(service: Pick<ServiceCatalogItem, "category">) {
+  return !/^offres?[-_]speciales?$/.test(categoryKey(service.category || ""))
+}
+
 const labels: Record<string, string> = {
-  "offre-speciale": "Offres spéciales",
   "massage-solo": "Massages en solo",
   "massage-duo": "Massages en duo",
   specifique: "Soins spécifiques",
@@ -23,6 +27,7 @@ const labels: Record<string, string> = {
 export function groupServices<T extends ServiceCatalogItem>(services: T[]) {
   const groups = new Map<string, { key: string; label: string; special: boolean; items: T[] }>()
   for (const service of services) {
+    if (!isPublicService(service)) continue
     const category = service.category?.trim() || "Autres prestations"
     const key = categoryKey(category)
     const group = groups.get(key)

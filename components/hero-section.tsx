@@ -11,7 +11,7 @@ export function HeroSection() {
       </div>
       <div className="site-width">
         <div className="temples-hero-copy">
-          <div className="site-kicker">Maisons de massage en Île-de-France</div>
+          <div className="site-kicker">Salons de massage en Île-de-France</div>
           <h1 id="home-title" className="mb-5 mt-5 sm:mb-6 sm:mt-7">
             <span className="block">L’art du massage</span> <em className="block text-primary">thaïlandais</em>
           </h1>

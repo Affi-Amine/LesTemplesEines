@@ -13,7 +13,7 @@ import { combineServices } from "@/lib/appointments/service-selection"
 import { ServiceCatalog } from "@/components/service-catalog"
 import { SalonPhoto } from "@/components/salon-photo"
 import { salonAddress, salonName, salonPhotos } from "@/lib/salons/presentation"
-import { servicePrice } from "@/lib/services/catalog"
+import { isPublicService, servicePrice } from "@/lib/services/catalog"
 import { MANAGEMENT_DAY_BLOCKED, MANAGEMENT_RULE, MANAGEMENT_STRIPE_REFUND } from "@/lib/appointments/management-policy"
 import { STRIPE_REFUND_BANK_DELAY } from "@/lib/appointments/refund-status"
 import { useSalons } from "@/lib/hooks/use-salons"
@@ -141,7 +141,8 @@ export function BookingFlow({ initialSalon, locale = "fr" }: BookingFlowProps) {
   // Fetch data using hooks
   const { data: salons, isLoading: salonsLoading } = useSalons()
   const currentSalon = salons?.find(salon => salon.id === data.salon || salon.slug === data.salon)
-  const { data: services, isLoading: servicesLoading, refetch: reloadServices } = useServices(currentSalon?.id)
+  const { data: salonServices, isLoading: servicesLoading, refetch: reloadServices } = useServices(currentSalon?.id)
+  const services = useMemo(() => salonServices?.filter(isPublicService), [salonServices])
   const createAppointment = useCreateAppointment()
 
   useEffect(() => {

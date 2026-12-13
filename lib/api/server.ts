@@ -5,6 +5,7 @@
 
 import { createClient } from "@/lib/supabase/server"
 import { isUUID, resolveSalonGroup } from "@/lib/salons/resolve"
+import { isPublicService } from "@/lib/services/catalog"
 
 // Types
 export type Salon = {
@@ -104,7 +105,7 @@ export async function getSalon(idOrSlug: string): Promise<Salon | null> {
 }
 
 /**
- * Fetch services for a specific salon (or all services)
+ * Fetch the public catalogue for a specific salon or all salons.
  */
 export async function getServices(salonId?: string): Promise<Service[]> {
   const supabase = await createClient()
@@ -140,7 +141,7 @@ export async function getServices(salonId?: string): Promise<Service[]> {
     return []
   }
 
-  return (data || []).map((service: any) => ({
+  return (data || []).filter(isPublicService).map((service: any) => ({
     ...service,
     salon_ids: service.service_salons?.map((relation: any) => relation.salon_id) || [],
   }))

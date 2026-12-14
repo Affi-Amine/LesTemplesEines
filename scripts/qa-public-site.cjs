@@ -45,6 +45,32 @@ async function checkPublicServices(page) {
   assert.doesNotMatch((await categories.allTextContents()).join(" "), /offres?\s+sp[ée]ciales?/i)
 }
 
+async function checkBookingOffers(page, bookingPath, salon) {
+  const response = await page.request.get(new URL("/api/services?salon_id=" + salon.id, base).href)
+  assert(response.ok(), "Could not load services for " + salon.name)
+  const services = await response.json()
+  const offers = services.filter(service => {
+    const category = (service.category || "").trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    return /^offres?[\s_-]+speciales?$/i.test(category)
+  })
+  assert(offers.every(offer => offer.is_active && offer.salon_ids.includes(salon.id)))
+
+  await page.goto(new URL(bookingPath, base).href, { waitUntil: "domcontentloaded" })
+  const catalog = page.locator("#additional-service-catalog .service-catalog")
+  await catalog.waitFor()
+  const group = catalog.locator(":scope > section[data-special-offer]")
+  assert.equal(await group.count(), offers.length ? 1 : 0, salon.name)
+  if (!offers.length) return
+
+  const items = group.locator("ul li button")
+  assert.equal(await items.count(), offers.length, salon.name)
+  const price = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", minimumFractionDigits: 0 })
+  for (const offer of offers) {
+    const item = items.filter({ hasText: offer.name.trim() }).filter({ hasText: price.format(offer.price_cents / 100) })
+    assert.equal(await item.count(), 1, offer.name)
+  }
+}
+
 async function checkMobileSelection(page, bookingPath) {
   await page.setViewportSize({ width: 375, height: 667 })
   await page.goto(new URL(bookingPath, base).href, { waitUntil: "domcontentloaded" })
@@ -52,8 +78,8 @@ async function checkMobileSelection(page, bookingPath) {
   const summary = page.getByRole("region", { name: "Prestations choisies" })
   for (const count of [1, 2]) {
     if (count === 2) await page.getByRole("button", { name: "Ajouter une prestation à la suite" }).tap()
-    await checkPublicServices(page)
     const toggle = lastCategory.locator("button[aria-expanded]")
+    await toggle.waitFor()
     if (await toggle.getAttribute("aria-expanded") === "false") await toggle.tap()
     await lastCategory.locator("ul button").last().tap()
     await summary.locator("li").nth(count - 1).waitFor()
@@ -146,9 +172,22 @@ async function run() {
     await page.goto(new URL("/nos-prestations?soin=offre-speciale", base).href, { waitUntil: "domcontentloaded" })
     await page.getByRole("heading", { level: 1, name: "Massages et soins" }).waitFor()
     await checkPublicServices(page)
+    await page.goto(new URL("/gift", base).href, { waitUntil: "domcontentloaded" })
+    await checkPublicServices(page)
+
+    const response = await page.request.get(new URL("/api/salons", base).href)
+    assert(response.ok(), "Could not load salons for the booking catalogue")
+    const bookingSalons = await response.json()
+    await page.setViewportSize({ width: 375, height: 667 })
+    for (const salon of salons) {
+      const bookingSalon = bookingSalons.find(item => "/book/" + item.slug.trim() === salon.book)
+      assert(bookingSalon, "Could not match booking salon " + salon.book)
+      await checkBookingOffers(page, salon.book, bookingSalon)
+    }
+
     await checkMobileSelection(page, salons[0].book)
     assert.deepEqual(errors, [])
-    console.log("PASS", salons.length, "salons,", checked, "galleries, dark theme, carousel, grid, home actions and two-service mobile booking")
+    console.log("PASS", salons.length, "salons,", checked, "galleries, dark theme, carousel, grid, home actions, salon offers and two-service mobile booking")
   } finally {
     await browser.close()
   }

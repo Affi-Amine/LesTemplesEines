@@ -11,12 +11,13 @@ function categoryKey(value: string) {
   return value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().replace(/\s+/g, "-")
 }
 
-// The expired rates still exist for past bookings and gift cards.
+// The general catalogue hides special offers. Booking can show the salon's active offers.
 export function isPublicService(service: Pick<ServiceCatalogItem, "category">) {
   return !/^offres?[-_]speciales?$/.test(categoryKey(service.category || ""))
 }
 
 const labels: Record<string, string> = {
+  "offre-speciale": "Offres spéciales",
   "massage-solo": "Massages en solo",
   "massage-duo": "Massages en duo",
   specifique: "Soins spécifiques",
@@ -24,12 +25,16 @@ const labels: Record<string, string> = {
   gommage: "Gommages",
 }
 
-export function groupServices<T extends ServiceCatalogItem>(services: T[]) {
+export function groupServices<T extends ServiceCatalogItem>(
+  services: T[],
+  { showSpecialOffers = false }: { showSpecialOffers?: boolean } = {},
+) {
   const groups = new Map<string, { key: string; label: string; special: boolean; items: T[] }>()
   for (const service of services) {
-    if (!isPublicService(service)) continue
+    const specialOffer = !isPublicService(service)
+    if (specialOffer && !showSpecialOffers) continue
     const category = service.category?.trim() || "Autres prestations"
-    const key = categoryKey(category)
+    const key = specialOffer ? "offre-speciale" : categoryKey(category)
     const group = groups.get(key)
     if (group) {
       group.items.push(service)

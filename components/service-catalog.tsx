@@ -12,12 +12,13 @@ interface ServiceCatalogProps<T extends ServiceCatalogItem> {
   onSelectService?: (serviceId: string) => void
   getBadge?: (service: T) => string | null
   compact?: boolean
+  showSpecialOffers?: boolean
 }
 
 export function ServiceCatalog<T extends ServiceCatalogItem>({
-  services, selectedServiceId, selectedServiceIds, onSelectService, getBadge, compact = false,
+  services, selectedServiceId, selectedServiceIds, onSelectService, getBadge, compact = false, showSpecialOffers = false,
 }: ServiceCatalogProps<T>) {
-  const groups = useMemo(() => groupServices(services), [services])
+  const groups = useMemo(() => groupServices(services, { showSpecialOffers }), [services, showSpecialOffers])
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
 
   if (!groups.length) return <p className="py-6 text-muted-foreground">Aucun soin disponible pour le moment.</p>

@@ -7,13 +7,27 @@ export interface AnalyticsData {
   period: {
     start: string
     end: string
+    start_date: string
+    end_date: string
   }
   kpis: {
+    /** Confirmed, in progress or completed bookings: no blocks, cancellations or no-shows. */
     total_appointments: number
+    total_prestations: number
+    duo_appointments: number
     total_clients: number
+    new_clients: number
+    returning_clients: number
+    /** Money received (card, cash, online, Treatwell...). Gift cards, packs and stamps are excluded: they were paid when sold. */
     total_revenue_cents: number
+    voucher_cents: number
+    prestation_value_cents: number
+    average_booking_cents: number
+    cancelled_appointments: number
+    no_show_appointments: number
     pending_bookings: number
   }
+  daily: Array<{ date: string; revenue_cents: number; bookings: number }>
   upcoming_appointments: Array<{
     id: string
     start_time: string
@@ -65,7 +79,8 @@ export function useAnalyticsData(filters: AnalyticsFilters = {}) {
       const response = await fetch(`/api/analytics/dashboard?${params.toString()}`)
       
       if (!response.ok) {
-        throw new Error("Failed to fetch analytics data")
+        const body = await response.json().catch(() => null)
+        throw new Error(body?.error || "Failed to fetch analytics data")
       }
 
       return response.json()

@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Calendar, Filter, X, Clock, CreditCard } from "lucide-react"
-import { format, startOfWeek, startOfMonth, startOfYear, subDays, subWeeks, subMonths } from "date-fns"
+import { format, startOfWeek, startOfMonth, startOfYear, subDays, subWeeks, subMonths, endOfMonth } from "date-fns"
 
 export interface AnalyticsFilters {
   startDate: string
@@ -36,11 +36,11 @@ const timeSlots = [
 const datePresets = [
   { label: "Aujourd'hui", getValue: () => ({ start: new Date(), end: new Date() }) },
   { label: "Hier", getValue: () => ({ start: subDays(new Date(), 1), end: subDays(new Date(), 1) }) },
-  { label: "7 derniers jours", getValue: () => ({ start: subDays(new Date(), 7), end: new Date() }) },
-  { label: "30 derniers jours", getValue: () => ({ start: subDays(new Date(), 30), end: new Date() }) },
+  { label: "7 derniers jours", getValue: () => ({ start: subDays(new Date(), 6), end: new Date() }) },
+  { label: "30 derniers jours", getValue: () => ({ start: subDays(new Date(), 29), end: new Date() }) },
   { label: "Cette semaine", getValue: () => ({ start: startOfWeek(new Date(), { weekStartsOn: 1 }), end: new Date() }) },
   { label: "Ce mois", getValue: () => ({ start: startOfMonth(new Date()), end: new Date() }) },
-  { label: "Mois dernier", getValue: () => ({ start: startOfMonth(subMonths(new Date(), 1)), end: startOfMonth(new Date()) }) },
+  { label: "Mois dernier", getValue: () => ({ start: startOfMonth(subMonths(new Date(), 1)), end: endOfMonth(subMonths(new Date(), 1)) }) },
   { label: "Cette année", getValue: () => ({ start: startOfYear(new Date()), end: new Date() }) },
 ]
 
@@ -78,7 +78,7 @@ export function AnalyticsFilters({ filters, onFiltersChange, salons, staff }: An
 
   const clearFilters = () => {
     const clearedFilters: AnalyticsFilters = {
-      startDate: format(subDays(new Date(), 30), 'yyyy-MM-dd'),
+      startDate: format(subDays(new Date(), 29), 'yyyy-MM-dd'),
       endDate: format(new Date(), 'yyyy-MM-dd'),
       startHour: '',
       endHour: '',
@@ -90,7 +90,7 @@ export function AnalyticsFilters({ filters, onFiltersChange, salons, staff }: An
     onFiltersChange(clearedFilters)
   }
 
-  const hasActiveFilters = filters.salonId || filters.staffId || filters.startHour || filters.endHour
+  const hasActiveFilters = filters.salonId || filters.staffId || filters.startHour || filters.endHour || filters.paymentMethod
 
   return (
     <Card className="mb-4 p-4 sm:mb-6">
@@ -224,8 +224,13 @@ export function AnalyticsFilters({ filters, onFiltersChange, salons, staff }: An
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="all">Tous les moyens</SelectItem>
-                      <SelectItem value="card">Carte Bancaire</SelectItem>
+                      <SelectItem value="card">Carte bancaire</SelectItem>
                       <SelectItem value="cash">Espèces</SelectItem>
+                      <SelectItem value="stripe">En ligne (Stripe)</SelectItem>
+                      <SelectItem value="treatwell">Treatwell</SelectItem>
+                      <SelectItem value="gift_card">Carte cadeau</SelectItem>
+                      <SelectItem value="pack">Forfait</SelectItem>
+                      <SelectItem value="loyalty">Fidélité</SelectItem>
                       <SelectItem value="check">Chèque</SelectItem>
                       <SelectItem value="other">Autre</SelectItem>
                     </SelectContent>

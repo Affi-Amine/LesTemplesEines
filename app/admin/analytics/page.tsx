@@ -3,10 +3,10 @@
 import { useState } from "react"
 import { AdminHeader } from "@/components/admin-header"
 import { AnalyticsFilters } from "@/components/analytics-filters"
-import { RevenueChart, ServiceDistributionChart, ClientRetentionChart, PaymentMethodChart } from "@/components/analytics-charts"
+import { RevenueChart, ServiceDistributionChart, ClientRetentionChart, PaymentMethodChart, formatEuros } from "@/components/analytics-charts"
 import { StatCard } from "@/components/stat-card"
 import { Card } from "@/components/ui/card"
-import { TrendingUp, Users, DollarSign, Calendar, Clock, MapPin } from "lucide-react"
+import { TrendingUp, Users, Euro, Calendar } from "lucide-react"
 import { useAnalyticsData, useSalons, useStaff } from "@/lib/hooks/use-analytics-data"
 import { format, subDays } from "date-fns"
 import { fr } from "date-fns/locale"
@@ -16,7 +16,7 @@ export default function AnalyticsPage() {
   const isAuthorized = useRoleProtection(["admin"])
 
   const [filters, setFilters] = useState({
-    startDate: format(subDays(new Date(), 30), 'yyyy-MM-dd'),
+    startDate: format(subDays(new Date(), 29), 'yyyy-MM-dd'),
     endDate: format(new Date(), 'yyyy-MM-dd'),
     startHour: '',
     endHour: '',
@@ -25,18 +25,17 @@ export default function AnalyticsPage() {
     paymentMethod: ''
   })
 
-  const { data: analyticsData, isLoading: analyticsLoading } = useAnalyticsData(filters)
-  const { data: salons = [], isLoading: salonsLoading } = useSalons()
-  const { data: staff = [], isLoading: staffLoading } = useStaff()
+  const { data: analyticsData, error: analyticsError } = useAnalyticsData(filters)
+  const { data: salons = [] } = useSalons()
+  const { data: staff = [] } = useStaff()
 
   if (!isAuthorized) return null
 
-  const formatCurrency = (cents: number) => `€${(cents / 100).toFixed(2)}`
-  const formatNumber = (num: number) => num.toLocaleString()
-
-  const avgBookingValue = analyticsData?.kpis?.total_appointments && analyticsData.kpis.total_appointments > 0 
-    ? analyticsData.kpis.total_revenue_cents / analyticsData.kpis.total_appointments 
-    : 0
+  const formatNumber = (num: number) => num.toLocaleString("fr-FR")
+  const kpis = analyticsData?.kpis
+  // "yyyy-MM-dd" read at noon so the label never slips to the previous day.
+  const day = (value: string) => format(new Date(`${value}T12:00:00`), "d MMM", { locale: fr })
+  const periodLabel = `${day(filters.startDate)} - ${day(filters.endDate)}`
 
   return (
     <div className="min-h-screen bg-background">
@@ -51,50 +50,48 @@ export default function AnalyticsPage() {
           staff={staff}
         />
 
+        {analyticsError && (
+          <Card className="border-destructive/40 p-4 text-sm text-destructive">{(analyticsError as Error).message}</Card>
+        )}
+
         {/* Key Metrics */}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:gap-6 lg:grid-cols-4">
           <StatCard
-            title="Chiffre d'affaires total"
-            value={analyticsData ? formatCurrency(analyticsData.kpis?.total_revenue_cents || 0) : "€0"}
-            description={`${format(new Date(filters.startDate), 'd MMM', { locale: fr })} - ${format(new Date(filters.endDate), 'd MMM', { locale: fr })}`}
-            icon={DollarSign}
+            title="Chiffre d'affaires encaissé"
+            value={kpis ? formatEuros(kpis.total_revenue_cents) : "…"}
+            description={kpis?.voucher_cents ? `${periodLabel} · + ${formatEuros(kpis.voucher_cents)} réglés en cartes cadeaux, forfaits ou fidélité` : periodLabel}
+            icon={Euro}
           />
           <StatCard
-            title="Total des réservations"
-            value={analyticsData ? formatNumber(analyticsData.kpis?.total_appointments || 0) : "0"}
-            description={`${format(new Date(filters.startDate), 'd MMM', { locale: fr })} - ${format(new Date(filters.endDate), 'd MMM', { locale: fr })}`}
+            title="Réservations"
+            value={kpis ? formatNumber(kpis.total_appointments) : "…"}
+            description={kpis ? `${formatNumber(kpis.total_prestations)} prestations (dont ${formatNumber(kpis.duo_appointments)} duos) · ${formatNumber(kpis.cancelled_appointments)} annulées · ${formatNumber(kpis.no_show_appointments)} absences` : periodLabel}
             icon={Calendar}
           />
           <StatCard
             title="Clients uniques"
-            value={analyticsData ? formatNumber(analyticsData.kpis?.total_clients || 0) : "0"}
-            description={`${format(new Date(filters.startDate), 'd MMM', { locale: fr })} - ${format(new Date(filters.endDate), 'd MMM', { locale: fr })}`}
+            value={kpis ? formatNumber(kpis.total_clients) : "…"}
+            description={kpis ? `${formatNumber(kpis.new_clients)} nouveaux · ${formatNumber(kpis.returning_clients)} déjà venus` : periodLabel}
             icon={Users}
           />
           <StatCard
-            title="Valeur moy. par réservation"
-            value={formatCurrency(avgBookingValue)}
-            description="Par rendez-vous"
+            title="Valeur moyenne d'une réservation"
+            value={kpis ? formatEuros(kpis.average_booking_cents) : "…"}
+            description="Prix des soins réservés, hors annulations et absences"
             icon={TrendingUp}
           />
         </div>
 
         {/* Charts */}
         <div className="grid gap-4 lg:grid-cols-2 lg:gap-6">
-          <RevenueChart data={analyticsData ? {
-            total_revenue_cents: analyticsData.kpis?.total_revenue_cents || 0,
-            total_appointments: analyticsData.kpis?.total_appointments || 0,
-            period: analyticsData.period
-          } : undefined} />
+          <RevenueChart data={analyticsData?.daily} />
           <div className="grid gap-4 lg:grid-rows-2 lg:gap-6">
             <ServiceDistributionChart data={analyticsData?.popular_services} />
             <PaymentMethodChart data={analyticsData?.payment_methods} />
           </div>
         </div>
 
-        <ClientRetentionChart data={analyticsData ? {
-          total_clients: analyticsData.kpis?.total_clients || 0
-        } : undefined} />
+        <ClientRetentionChart data={kpis} />
 
         {/* Additional Insights */}
         <div className="grid gap-4 md:grid-cols-2 md:gap-6">
@@ -113,7 +110,7 @@ export default function AnalyticsPage() {
                       </p>
                     </div>
                     <div className="min-w-0 shrink-0 text-right">
-                      <p className="font-semibold">{formatCurrency(appointment.service?.price_cents || 0)}</p>
+                      <p className="font-semibold">{formatEuros(appointment.service?.price_cents || 0)}</p>
                       <p className="max-w-[9rem] truncate text-xs text-muted-foreground">{appointment.service?.name}</p>
                     </div>
                   </div>

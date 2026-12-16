@@ -11,7 +11,7 @@ import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { fetchAPI } from "@/lib/api/client"
 import { formatGiftCardCode } from "@/lib/gift-cards"
-import { ArrowLeft, CheckCircle2, Clock3, Gift, Mail, Package, ReceiptText, Sparkles, TriangleAlert } from "lucide-react"
+import { ArrowLeft, CheckCircle2, Clock3, Gift, Mail, Package, ReceiptText, TriangleAlert } from "lucide-react"
 
 type GiftCheckoutStatus = {
   session_id: string
@@ -262,7 +262,7 @@ function GiftSuccessContent() {
               <Card className="gap-0 overflow-hidden rounded-xl py-0">
                 <div className="px-6 py-6">
                   <div className="flex items-start gap-3">
-                    <Sparkles className="mt-0.5 h-5 w-5 text-primary" />
+                    <Mail className="mt-0.5 h-5 w-5 text-primary" />
                     <div>
                       <h3 className="font-semibold">Et maintenant ?</h3>
                       <p className="mt-2 text-sm text-muted-foreground">

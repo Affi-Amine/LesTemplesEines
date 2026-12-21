@@ -13,6 +13,7 @@ function appointmentWhen(value: string) {
 
 export async function sendManagementLinkToClient(appointment: any) {
   const canEmail = isEmailEnabled && Boolean(appointment.client?.email)
+  
   const canSms = isSmsEnabled && Boolean(appointment.client?.phone)
   if (!canEmail && !canSms) throw new Error("Aucun canal de notification disponible pour ce client.")
   const url = await issueManagementLink(appointment)

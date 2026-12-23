@@ -32,7 +32,14 @@ const TIMEZONE = "Europe/Paris"
 const DEFAULT_WINDOW_DAYS = 60
 /** Imports + pushes per platform per run; a large backlog catches up over a few runs. */
 const MAX_CREATES_PER_RUN = 120
-const LOCK_MINUTES = 10
+/**
+ * A run older than this is dead: Vercel kills a function at 300 s (maxDuration)
+ * and a killed run never writes "done". At 10 minutes its row kept blocking the
+ * next cron passes, and Planity changes took 20+ minutes to reach the site.
+ */
+const LOCK_MINUTES = 6
+/** Work stops being started after this, so a run ends cleanly before the 300 s kill. */
+const RUN_BUDGET_MS = 240_000
 /** A push whose remote write never confirmed is retried after this delay. */
 const PENDING_PUSH_MINUTES = 15
 const MAX_REPORTED_ACTIONS = 300
@@ -64,6 +71,8 @@ export interface PlatformReport {
   counts: Record<ActionKind, number>
   actions: { kind: ActionKind; detail: string }[]
   warnings: string[]
+  /** Milliseconds per step of the run (read the platform, read the site, linked pairs, imports, pushes), to see where time goes. */
+  timings?: Record<string, number>
 }
 
 export interface SyncReport {
@@ -139,10 +148,24 @@ async function fetchAll<T>(
 }
 
 function sameState(a: BookingState, b: BookingState) {
+  // Cancelled on both sides: where it was no longer matters. Comparing the
+  // times made a booking cancelled at 13:00 here and at 13:10 there bounce
+  // forever (each run "cancelled" it again on one side, then the other).
+  if (a.status === "cancelled" && b.status === "cancelled") return true
   return Date.parse(a.start) === Date.parse(b.start) &&
     Date.parse(a.end) === Date.parse(b.end) &&
     a.status === b.status &&
     a.staff.join() === b.staff.join()
+}
+
+/**
+ * Same prestation on the platform: same services at the same price. The names
+ * are display only and come back in the order the agenda columns answered, so
+ * comparing them made a two-service booking read as changed on every run.
+ */
+export function samePrestation(a: BookingState["prestation"] | null | undefined, b: BookingState["prestation"] | null | undefined) {
+  if (!a || !b) return !a && !b
+  return [...a.ids].sort().join() === [...b.ids].sort().join() && a.price === b.price
 }
 
 function stateOf(booking: BookingState): BookingState {
@@ -163,6 +186,15 @@ export async function runPlatformSync(options: {
 }): Promise<SyncReport | { skipped: string }> {
   const supabase = createAdminClient()
   const startedAt = Date.now()
+  const deadline = startedAt + RUN_BUDGET_MS
+
+  // Runs killed by the platform stay "running" forever: close them, so the
+  // history says what happened and the lock below only sees live runs.
+  await supabase
+    .from("platform_sync_runs")
+    .update({ status: "failed", error: "Interrompue (durée maximale dépassée)", finished_at: new Date(startedAt).toISOString() })
+    .eq("status", "running")
+    .lt("started_at", new Date(startedAt - LOCK_MINUTES * 60_000).toISOString())
 
   const { data: running, error: lockError } = await supabase
     .from("platform_sync_runs")
@@ -210,7 +242,7 @@ export async function runPlatformSync(options: {
     const order = options.platforms || (["planity", "treatwell"] as Platform[])
     const adapters = new Map(order.map((platform) => [platform, platform === "planity" ? createPlanityAdapter(supabase) : createTreatwellAdapter(supabase)]))
     for (const platform of order) {
-      report.platforms[platform] = await syncPlatform(supabase, adapters.get(platform)!, options.mode, report.window)
+      report.platforms[platform] = await syncPlatform(supabase, adapters.get(platform)!, options.mode, report.window, deadline)
     }
     // A change pulled into the site from a later platform (a Treatwell booking
     // imported, moved or cancelled) reaches the earlier ones in this same run
@@ -222,8 +254,8 @@ export async function runPlatformSync(options: {
         return Boolean(counts && (counts.import || counts.update_local || counts.cancel_local))
       })
       for (const platform of order.slice(0, Math.max(lastPulled, 0))) {
-        if (report.platforms[platform]?.status !== "ok") continue
-        const second = await syncPlatform(supabase, adapters.get(platform)!, options.mode, report.window)
+        if (report.platforms[platform]?.status !== "ok" || Date.now() > deadline) continue
+        const second = await syncPlatform(supabase, adapters.get(platform)!, options.mode, report.window, deadline)
         report.platforms[platform] = mergeReports(report.platforms[platform]!, second)
       }
     }
@@ -246,6 +278,9 @@ function mergeReports(first: PlatformReport, second: PlatformReport): PlatformRe
     fetched: Math.max(first.fetched, second.fetched),
     counts,
     actions: [...first.actions, ...second.actions].slice(0, MAX_REPORTED_ACTIONS),
+    timings: Object.fromEntries(
+      [...new Set([...Object.keys(first.timings || {}), ...Object.keys(second.timings || {})])].map((step) => [step, (first.timings?.[step] || 0) + (second.timings?.[step] || 0)])
+    ),
     // Both passes see the same unresolved conflicts.
     warnings: [...new Set([...first.warnings, ...second.warnings])],
   }
@@ -255,7 +290,8 @@ async function syncPlatform(
   supabase: SupabaseClient,
   adapter: PlatformAdapter,
   mode: SyncMode,
-  window: { from: string; to: string }
+  window: { from: string; to: string },
+  deadline = Number.POSITIVE_INFINITY
 ): Promise<PlatformReport> {
   const report: PlatformReport = {
     status: "ok",
@@ -263,9 +299,10 @@ async function syncPlatform(
     counts: { import: 0, match: 0, push: 0, update_local: 0, update_remote: 0, cancel_local: 0, cancel_remote: 0 },
     actions: [],
     warnings: [],
+    timings: {},
   }
   try {
-    await reconcile(supabase, adapter, mode, window, report)
+    await reconcile(supabase, adapter, mode, window, report, deadline)
   } catch (error) {
     report.status = error instanceof PlatformUnavailableError ? "unavailable" : "error"
     report.message = errorMessage(error)
@@ -278,9 +315,26 @@ async function reconcile(
   adapter: PlatformAdapter,
   mode: SyncMode,
   window: { from: string; to: string },
-  report: PlatformReport
+  report: PlatformReport,
+  deadline: number
 ) {
   const live = mode === "live"
+  let stepStartedAt = Date.now()
+  /** Closes the current step in report.timings. */
+  const step = (name: string) => {
+    const at = Date.now()
+    report.timings = { ...report.timings, [name]: (report.timings?.[name] || 0) + at - stepStartedAt }
+    stepStartedAt = at
+  }
+  let outOfTime = false
+  /** True once the run's time budget is spent: the rest waits for the next run. */
+  const overBudget = () => {
+    if (!outOfTime && Date.now() > deadline) {
+      outOfTime = true
+      report.warnings.push("Temps maximal d'un passage atteint : la suite est traitée au passage suivant.")
+    }
+    return outOfTime
+  }
   const platform = adapter.platform
   const label = PLATFORM_LABELS[platform]
   const now = Date.now()
@@ -290,12 +344,14 @@ async function reconcile(
   const venues = await adapter.listVenues()
   const mapping = await resolveMapping(supabase, platform, venues)
   report.mapping = mapping.summary
+  step("venues")
 
   const external = new Map<string, ExternalBooking>()
   for (const venue of mapping.venueBySalon.values()) {
     for (const booking of await adapter.listBookings(venue, window.from, window.to)) external.set(booking.externalId, booking)
   }
   report.fetched = external.size
+  step("platform_read")
 
   const links = await fetchAll<LinkRow>((from, to) =>
     supabase
@@ -337,6 +393,8 @@ async function reconcile(
       locals.set(local.id, local)
     }
   }
+
+  step("site_read")
 
   // ---- helpers -------------------------------------------------------------
 
@@ -498,6 +556,7 @@ async function reconcile(
   }
 
   for (const link of links) {
+    if (overBudget()) break
     const local = locals.get(link.appointment_id)
     let remote: ExternalBooking | null = external.get(link.external_id) || null
 
@@ -528,6 +587,10 @@ async function reconcile(
     if (!local) continue
     if (!remote) {
       if (Date.parse(link.snapshot.end) < now) continue
+      // Cancelled on both sides and absent from the listing: nothing can have
+      // changed (a booking active again would be listed). Asking the platform
+      // anyway cost one request per cancelled booking of the window, every run.
+      if (link.snapshot.status === "cancelled" && local.status === "cancelled") continue
       remote = await adapter.getBooking(link.external_ref)
     }
 
@@ -546,7 +609,7 @@ async function reconcile(
     if (remote && theirs.status === "active" && local.status !== "cancelled") {
       const current = prestationOf(remote)
       const known = snapshot.prestation || null
-      const changed = known ? JSON.stringify(known) !== JSON.stringify(current) : local.source === platform && !local.service_id
+      const changed = known ? !samePrestation(known, current) : local.source === platform && !local.service_id
       const changes = changed ? prestationChanges(local, remote) : null
       let applied = true
       if (changes) {
@@ -561,7 +624,7 @@ async function reconcile(
         // Later snapshot writes (mine or theirs) must keep the fingerprint.
         mine.prestation = remembered
         theirs.prestation = remembered
-        if (applied && JSON.stringify(known) !== JSON.stringify(current) && !mineChanged && !theirsChanged) {
+        if (applied && !samePrestation(known, current) && !mineChanged && !theirsChanged) {
           await updateLink(link.id, { snapshot: { ...snapshot, prestation: current } })
         }
       }
@@ -632,6 +695,8 @@ async function reconcile(
     }
   }
 
+  step("linked")
+
   // ---- 2. bookings only the platform knows ---------------------------------
 
   let creates = 0
@@ -666,6 +731,7 @@ async function reconcile(
   }
 
   for (const booking of external.values()) {
+    if (overBudget()) break
     if (linkedExternal.has(booking.externalId) || booking.status === "cancelled" || Date.parse(booking.end) < now) continue
     const salonId = mapping.salonByVenue.get(booking.venueId)
     if (!salonId) continue
@@ -765,12 +831,15 @@ async function reconcile(
     })
   }
 
+  step("imports")
+
   // ---- 3. bookings only the site knows -------------------------------------
 
   // One line per masseuse rather than per booking: it is a mapping to fix once.
   const withoutColumn = new Map<string, number>()
   const withoutVenue = new Map<string, number>()
   for (const local of unlinkedLocals()) {
+    if (overBudget()) break
     if (local.source === platform || local.status === "cancelled" || local.status === "no_show" || Date.parse(local.end_time) < now) continue
     const venue = mapping.venueBySalon.get(local.salon_id)
     if (!venue) continue
@@ -843,6 +912,8 @@ async function reconcile(
       linkedExternal.add(externalId)
     })
   }
+
+  step("pushes")
 
   // Salons with no platform venue are outside `locals`; count what they would have sent so the gap is visible.
   const unmappedSalonIds = [...mapping.names.salons.keys()].filter((id) => !mapping.venueBySalon.has(id))

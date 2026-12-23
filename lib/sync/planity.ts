@@ -294,15 +294,30 @@ export function createPlanityAdapter(supabase: ReturnType<typeof createAdminClie
     async listBookings(venue, fromDay, toDay) {
       const biz = await business(venue.id)
       const byId = new Map<string, Vevent>()
-      await Promise.all(
+      const listed = await Promise.all(
         venue.staff.map(async ({ id }) => {
           const base = await shardOf(id, biz.db)
           const vevents = await db<Record<string, Vevent> | null>(base, `calendar_vevents/${id}`, {
             orderBy: '"s"', startAt: JSON.stringify(fromDay), endAt: JSON.stringify(`${toDay}`),
           })
-          for (const [vid, vevent] of Object.entries(vevents || {})) if (vevent && !vevent.abs) byId.set(vid, vevent)
+          return { column: id, vevents: vevents || {} }
         })
       )
+      // A booking moved to another masseuse can still have a copy in its old
+      // column. Taking whichever column answered last made it flip between the
+      // two masseuses from run to run: keep the most recently updated copy,
+      // and on a tie the one stored in a column it says it belongs to.
+      const kept = new Map<string, [number, number]>()
+      for (const { column, vevents } of listed) {
+        for (const [vid, vevent] of Object.entries(vevents)) {
+          if (!vevent || vevent.abs || !vevent.ca) continue
+          const score: [number, number] = [vevent.uat || vevent.cat || 0, vevent.ca.split(",").includes(column) ? 1 : 0]
+          const best = kept.get(vid)
+          if (best && (best[0] > score[0] || (best[0] === score[0] && best[1] >= score[1]))) continue
+          kept.set(vid, score)
+          byId.set(vid, vevent)
+        }
+      }
       const sequences = new Map<string, { id: string; vevent: Vevent }[]>()
       for (const [id, vevent] of byId) {
         // Blocks with neither a service nor a customer are not bookings —

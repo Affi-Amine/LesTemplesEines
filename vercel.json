@@ -1,8 +1,12 @@
 {
   "crons": [
     {
+      "path": "/api/cron/platform-sync?days=3",
+      "schedule": "*/3 * * * *"
+    },
+    {
       "path": "/api/cron/platform-sync",
-      "schedule": "*/10 * * * *"
+      "schedule": "8,38 * * * *"
     },
     {
       "path": "/api/cron/cash-sheet",

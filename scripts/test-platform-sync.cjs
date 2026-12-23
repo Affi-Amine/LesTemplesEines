@@ -149,6 +149,7 @@ function from(table) {
     in: (key, list) => where((row) => list.includes(row[key])),
     gte: (key, value) => where((row) => row[key] >= value),
     lte: (key, value) => where((row) => row[key] <= value),
+    lt: (key, value) => where((row) => row[key] < value),
     ilike: (key, value) => where((row) => String(row[key] || "").toLowerCase() === String(value).toLowerCase()),
     order() { return query },
     limit(n) { limit = n; return query },
@@ -644,6 +645,55 @@ async function main() {
   assert.deepEqual(report.platforms.planity.warnings, [])
   assert.equal(planity.outside.active().length, 1)
   console.log("PASS: with more links than one database page, every link is still honoured")
+
+  // Cancelled on both sides but at different times (Sawan, 23/12: 13:00 on the
+  // site, 13:10 on Planity): each run cancelled it again on one side then the
+  // other, writing to Planity every few minutes.
+  fresh()
+  const bounced = planity.outside.book(at(4, 3), "p-alice", { name: "Tay Piw", phone: "+33644444444", email: null })
+  await sync()
+  planity.outside.cancel(bounced)
+  await sync()
+  assert.equal(local(at(4, 3)).status, "cancelled")
+  planity.outside.move(bounced, new Date(Date.parse(at(4, 3)) + 10 * 60_000).toISOString())
+  for (let i = 0; i < 3; i++) {
+    report = await sync()
+    assert.deepEqual(counts(report, "planity"), {}, "a booking cancelled on both sides is left alone")
+  }
+  console.log("PASS: a booking cancelled on both sides never bounces, whatever its times")
+
+  // Gone from the listing and cancelled on both sides: no per-booking request.
+  const remoteGone = planity.outside.find(new Date(Date.parse(at(4, 3)) + 10 * 60_000).toISOString())
+  remoteGone.start = at(4, 90) // listed outside the window from now on
+  remoteGone.end = at(5, 90)
+  let lookups = 0
+  const getBooking = planity.adapter.getBooking
+  planity.adapter.getBooking = async (ref) => { lookups += 1; return getBooking(ref) }
+  await sync()
+  planity.adapter.getBooking = getBooking
+  assert.equal(lookups, 0, "nothing to ask the platform about")
+  console.log("PASS: cancelled-on-both bookings cost no platform request")
+
+  // Two prestations on one Planity booking, names listed in a different order
+  // from run to run (Sawan, 27/12: "prestation modifiée" on every run).
+  fresh()
+  const twoServices = planity.outside.book(at(2, 4), "p-bea", { name: "Oum Nicky", phone: "+33655555555", email: null })
+  Object.assign(planity.outside.find(at(2, 4)), { serviceIds: ["planity-thai", "planity-sport"], serviceNames: ["Thai 30 min", "Sportif 30 min"] })
+  await sync()
+  Object.assign(planity.outside.find(at(2, 4)), { serviceIds: ["planity-sport", "planity-thai"], serviceNames: ["Sportif 30 min", "Thai 30 min"] })
+  report = await sync()
+  assert.deepEqual(counts(report, "planity"), {}, "same services, same price: not a change")
+  assert.ok(twoServices)
+  console.log("PASS: a two-prestation booking listed in another order is not a change")
+
+  // A run killed at the time limit stays "running": it must not block the next ones.
+  fresh()
+  tables.platform_sync_runs.push({ id: id(9998), mode: "live", status: "running", started_at: new Date(Date.now() - 7 * 60_000).toISOString() })
+  report = await runPlatformSync({ mode: "live" })
+  assert.ok(!("skipped" in report), "a dead run does not hold the lock")
+  assert.equal(tables.platform_sync_runs.find((r) => r.id === id(9998)).status, "failed")
+  assert.ok(report.platforms.planity.timings && "platform_read" in report.platforms.planity.timings, "steps are timed")
+  console.log("PASS: a killed run is closed and the next one goes ahead")
 
   // Run lock.
   tables.platform_sync_runs.push({ id: id(9999), mode: "live", status: "running", started_at: now() })

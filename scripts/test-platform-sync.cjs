@@ -808,6 +808,18 @@ async function main() {
   assert.equal(blocksOf(planity).length, 1, "no second block on Planity")
   console.log("PASS: a hand-made copy of a Planity absence is paired with it, not duplicated")
 
+  // One site block over two masseuses, one Planity block per masseuse (Hanay 24/12, 19:30).
+  fresh()
+  const both = siteBlock(at(9, 6), ALICE, 60, "Créneau bloqué depuis le calendrier", new Date(Date.parse(BLOCKS_SINCE) - DAY).toISOString())
+  tables.appointment_assignments.push({ appointment_id: both.id, staff_id: BEA })
+  planity.outside.block(at(9, 6), "p-alice", 60, "Fermeture")
+  planity.outside.block(at(9, 6), "p-bea", 60, "Fermeture")
+  treatwell.outside.block(at(9, 6), "t-alice", 60, "Pause")
+  for (let i = 0; i < 3; i++) report = await sync()
+  assert.deepEqual([...staffOf(both)].sort(), [ALICE, BEA].sort(), "the salon's block keeps both masseuses")
+  assert.ok(!report.platforms.planity.actions.length && !report.platforms.treatwell.actions.length, "settled, no back and forth")
+  console.log("PASS: a site block over several masseuses is never shrunk to one platform block")
+
   // Site blocks: new ones reach both platforms; those from before block sync stay on the site.
   fresh()
   siteBlock(at(0, 7), ALICE, 30, "Créneau bloqué depuis le calendrier", new Date(Date.parse(BLOCKS_SINCE) - DAY).toISOString())

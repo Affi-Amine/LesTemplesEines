@@ -798,6 +798,15 @@ async function reconcile(
       // A platform absence pairs only with a site block (often the salon's
       // hand-made copy of it), and a booking never with a block.
       if (!booking.isOurs && (l.status === "blocked") !== (booking.kind === "block")) return false
+      // A block pairs only with a block on exactly the same masseuses: one site
+      // block often covers several of them where Planity has one block per
+      // masseuse, and pairing it with one of those shrank it to that masseuse
+      // (and Treatwell then pulled it back to its own columns, run after run).
+      if (!booking.isOurs && booking.kind === "block") {
+        const columns = l.staffIds.map((id) => mapping.staffToExternal.get(id))
+        return Date.parse(l.end_time) === Date.parse(booking.end) && columns.every(Boolean) &&
+          [...columns].sort().join() === [...mappedOnly(booking.staff)].sort().join()
+      }
       const localPhones = phoneVariants(l.client?.phone)
       if (phones.size && localPhones.length) return localPhones.some((p) => phones.has(p))
       return Date.parse(l.end_time) === Date.parse(booking.end) && l.staffIds.some((id) => booking.staff.includes(mapping.staffToExternal.get(id) || ""))

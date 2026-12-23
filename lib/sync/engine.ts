@@ -44,6 +44,14 @@ const RUN_BUDGET_MS = 240_000
 const PENDING_PUSH_MINUTES = 15
 const MAX_REPORTED_ACTIONS = 300
 const ACTIVE_LOCAL = ["confirmed", "pending", "in_progress"]
+/**
+ * Absences and blocked slots travel between the agendas (PLATFORM_SYNC_BLOCKS=off
+ * turns that off). A site block is sent to the platforms only if it was created
+ * from this date on: the hundreds made by hand before, many of them copies of
+ * a Planity absence, would otherwise land on Planity a second time.
+ */
+const BLOCKS_ENABLED = process.env.PLATFORM_SYNC_BLOCKS !== "off"
+const BLOCK_PUSH_SINCE = process.env.PLATFORM_SYNC_BLOCKS_SINCE || "2026-12-23T18:00:00+01:00"
 
 /**
  * The masseuses a booking keeps when a platform changes its columns from
@@ -104,6 +112,8 @@ interface LocalAppointment {
   status: string
   source: string
   internal_notes: string | null
+  client_notes: string | null
+  created_at: string
   updated_at: string
   client: { first_name: string | null; last_name: string | null; phone: string | null; email: string | null } | null
   service: { name: string; price_cents: number } | null
@@ -111,7 +121,7 @@ interface LocalAppointment {
 }
 
 const LOCAL_SELECT = `
-  id, salon_id, client_id, staff_id, service_id, service_items, start_time, end_time, status, source, internal_notes, updated_at,
+  id, salon_id, client_id, staff_id, service_id, service_items, start_time, end_time, status, source, internal_notes, client_notes, created_at, updated_at,
   client:clients(first_name, last_name, phone, email),
   service:services(name, price_cents),
   assignments:appointment_assignments(staff_id)
@@ -347,8 +357,10 @@ async function reconcile(
   step("venues")
 
   const external = new Map<string, ExternalBooking>()
-  for (const venue of mapping.venueBySalon.values()) {
-    for (const booking of await adapter.listBookings(venue, window.from, window.to)) external.set(booking.externalId, booking)
+  const listings = await Promise.all([...mapping.venueBySalon.values()].map((venue) => adapter.listBookings(venue, window.from, window.to)))
+  for (const booking of listings.flat()) {
+    if (booking.kind === "block" && !BLOCKS_ENABLED) continue
+    external.set(booking.externalId, booking)
   }
   report.fetched = external.size
   step("platform_read")
@@ -374,7 +386,8 @@ async function reconcile(
         .in("salon_id", salonIds)
         .gte("start_time", windowStart)
         .lte("start_time", windowEnd)
-        .neq("status", "blocked")
+        // Blocked slots are read too when blocks travel (no status is named "-").
+        .neq("status", BLOCKS_ENABLED ? "-" : "blocked")
         .order("id")
         .range(from, to)
     )
@@ -412,7 +425,8 @@ async function reconcile(
       return true
     } catch (error) {
       const message = errorMessage(error)
-      report.warnings.push(`${detail} — ${/23P01|plus disponible|vient d.être réservé/.test(message) ? `conflit : la masseuse est déjà prise sur ce créneau (double réservation à régler à la main)` : message}`)
+      const refused = (error as { code?: string } | null)?.code === "23P01" || /23P01|plus disponible|vient d.être réservé/.test(message)
+      report.warnings.push(`${detail} — ${refused ? `conflit : la masseuse est déjà prise sur ce créneau (double réservation à régler à la main)` : message}`)
       return false
     }
   }
@@ -430,13 +444,43 @@ async function reconcile(
   // column the site has no staff for (e.g. a hammam cabin), which local data
   // can't express and which must not read as a change.
   const mappedOnly = (staff: string[]) => staff.filter((id) => mapping.externalToStaff.has(id))
-  const remoteState = (booking: ExternalBooking): BookingState => ({ ...stateOf(booking), staff: mappedOnly(stateOf(booking).staff) })
+  const remoteState = (booking: ExternalBooking): BookingState => ({
+    ...stateOf(booking),
+    staff: mappedOnly(stateOf(booking).staff),
+    ...(booking.kind === "block" ? { block: true } : {}),
+  })
   const localState = (local: LocalAppointment, fallbackStaff: string[]): BookingState => {
     const staff = local.staffIds.map((id) => mapping.staffToExternal.get(id)).filter((id): id is string => Boolean(id)).sort()
-    return { start: iso(local.start_time), end: iso(local.end_time), status: local.status === "cancelled" ? "cancelled" : "active", staff: staff.length ? staff : fallbackStaff }
+    return {
+      start: iso(local.start_time), end: iso(local.end_time), status: local.status === "cancelled" ? "cancelled" : "active", staff: staff.length ? staff : fallbackStaff,
+      ...(local.status === "blocked" ? { block: true } : {}),
+    }
   }
   const localServiceName = (local: LocalAppointment) =>
-    local.service_items?.length ? local.service_items.map((s) => s.name).join(" + ") : local.service?.name || "Prestation"
+    local.status === "blocked"
+      ? (local.client_notes || local.internal_notes || "Créneau bloqué").slice(0, 160)
+      : local.service_items?.length ? local.service_items.map((s) => s.name).join(" + ") : local.service?.name || "Prestation"
+
+  /**
+   * Puts a booking (or a block) where the platform has it even though the
+   * site has a blocked slot there: the database's double-booking guard counts
+   * blocks, so a booking the salon moved on Planity onto a slot it had also
+   * blocked by hand on the site was refused and the site kept the old time.
+   * A real booking of the masseuse in the way still refuses it. Needs the
+   * sync_place_appointment function (migration 2026-12-23_sync_place_appointment.sql); returns null
+   * without it, and the caller keeps the original refusal.
+   */
+  async function placeOverBlocks(appointmentId: string, start: string, end: string, staffIds: string[], status: "confirmed" | "blocked") {
+    const { data, error } = await supabase.rpc("sync_place_appointment", {
+      p_appointment_id: appointmentId, p_start: start, p_end: end, p_staff_ids: staffIds, p_status: status,
+    })
+    if (error) {
+      if ((error as { code?: string }).code === "PGRST202") return null
+      throw new Error(error.message)
+    }
+    return (data || { blocks: 0, bookings: 0 }) as { blocks: number; bookings: number }
+  }
+  const isOverlapRefusal = (error: unknown) => (error as { code?: string } | null)?.code === "23P01"
 
   /** What the platform currently sells on this booking, as remembered on the snapshot. */
   const prestationOf = (booking: ExternalBooking): NonNullable<BookingState["prestation"]> => ({
@@ -476,8 +520,11 @@ async function reconcile(
     const { error: deleteError } = await supabase.from("appointment_assignments").delete().eq("appointment_id", appointmentId)
     if (deleteError) throw new Error(deleteError.message)
     const { error } = await supabase.from("appointment_assignments").insert(staffIds.map((staff_id) => ({ appointment_id: appointmentId, staff_id })))
-    if (error) throw new Error(error.message)
+    if (error) throw Object.assign(new Error(error.message), { code: (error as { code?: string }).code })
   }
+
+  /** Bookings this run put over a blocked slot of the site: reported so the salon checks its blocks. */
+  const placedOverBlocks = new Set<string>()
 
   const toLocalStaff = (columns: string[]) => columns.map((id) => mapping.externalToStaff.get(id)).filter((id): id is string => Boolean(id))
 
@@ -493,19 +540,33 @@ async function reconcile(
     const after = toLocalStaff(next.staff)
     const staffIds = after.length ? (keepTeam ? keptTeam(local.staffIds, toLocalStaff(previous), after) : after) : [...local.staffIds]
     const staffChanged = staffIds.length > 0 && [...staffIds].sort().join() !== [...local.staffIds].sort().join()
+    const status = local.status === "cancelled" ? (next.block ? "blocked" : "confirmed") : local.status
     const { error } = await supabase
       .from("appointments")
       .update({
         start_time: next.start,
         end_time: next.end,
-        ...(local.status === "cancelled" ? { status: "confirmed" } : {}),
+        ...(status !== local.status ? { status } : {}),
         ...(staffChanged ? { staff_id: staffIds[0] } : {}),
       })
       .eq("id", local.id)
-    if (error) throw new Error(error.message)
-    if (staffChanged) await setAssignments(local.id, staffIds)
+    let failure: unknown = error ? Object.assign(new Error(error.message), { code: (error as { code?: string }).code }) : null
+    if (!failure && staffChanged) {
+      try {
+        await setAssignments(local.id, staffIds)
+      } catch (assignmentError) {
+        failure = assignmentError
+      }
+    }
+    if (failure) {
+      const placed = isOverlapRefusal(failure) && (status === "confirmed" || status === "blocked")
+        ? await placeOverBlocks(local.id, next.start, next.end, staffIds, status)
+        : null
+      if (!placed) throw failure
+      if (status === "confirmed" && placed.blocks) placedOverBlocks.add(local.id)
+    }
     // Later steps of this run (imports, clash checks) must see the booking as it now is.
-    Object.assign(local, { start_time: next.start, end_time: next.end, staffIds })
+    Object.assign(local, { start_time: next.start, end_time: next.end, staffIds, status })
     return staffIds
   }
 
@@ -545,7 +606,7 @@ async function reconcile(
     const phones = new Set(phoneVariants(booking.customer?.phone))
     const name = (booking.customer?.name || "").trim().toLowerCase()
     return [...external.values()].find((other) => {
-      if (other.externalId === booking.externalId || other.isOurs || other.status !== "active" || other.venueId !== booking.venueId) return false
+      if (other.externalId === booking.externalId || other.isOurs || other.kind === "block" || other.status !== "active" || other.venueId !== booking.venueId) return false
       if (Date.parse(other.start) !== Date.parse(booking.start)) return false
       if (!mappedOnly(other.staff).some((id) => !keptColumns.includes(id))) return false
       if (!other.customer || !booking.customer) return true
@@ -606,7 +667,7 @@ async function reconcile(
     // agenda and the till stop showing the old prestation. Only a change away
     // from the snapshot's remembered prestation counts as platform-side; with
     // nothing remembered yet, only a pure platform import is refreshed.
-    if (remote && theirs.status === "active" && local.status !== "cancelled") {
+    if (remote && remote.kind !== "block" && theirs.status === "active" && local.status !== "cancelled" && local.status !== "blocked") {
       const current = prestationOf(remote)
       const known = snapshot.prestation || null
       const changed = known ? !samePrestation(known, current) : local.source === platform && !local.service_id
@@ -639,8 +700,13 @@ async function reconcile(
       continue
     }
 
+    // An absence or block the salon set on the platform belongs to the
+    // platform: the site only mirrors it, and a change made to the copy here
+    // is undone (remove or move it on the platform instead).
+    const platformBlock = remote ? remote.kind === "block" && !remote.isOurs : Boolean(snapshot.block) && link.origin !== "pushed"
     let pull: boolean
-    if (mineChanged !== theirsChanged) pull = theirsChanged
+    if (platformBlock) pull = true
+    else if (mineChanged !== theirsChanged) pull = theirsChanged
     else if (mine.status === "cancelled" || theirs.status === "cancelled") pull = theirs.status === "cancelled"
     else pull = (remote?.updatedAt || 0) >= Date.parse(local.updated_at)
 
@@ -653,7 +719,7 @@ async function reconcile(
       //   its own at the same time (seen at Sawan and Nuad on 28/11);
       // - the platform undid the restore made on an earlier run.
       const dropped = snapshot.staff.filter((id) => !theirs.staff.includes(id))
-      const split = theirs.status === "active" && dropped.length > 0 && remote ? splitTwinOf(remote, theirs.staff) : undefined
+      const split = !platformBlock && theirs.status === "active" && dropped.length > 0 && remote ? splitTwinOf(remote, theirs.staff) : undefined
       const undone = Boolean(snapshot.restored && [...snapshot.restored].sort().join() === [...theirs.staff].sort().join())
       if (link.origin === "pushed" && undone && dropped.length > 0) {
         report.warnings.push(`${detail} — ${label} a de nouveau retiré une masseuse de ce duo : la modification est suivie, vérifiez le planning`)
@@ -667,6 +733,7 @@ async function reconcile(
           })
         : await attempt("update_local", `${detail} (modifié sur ${label}${split ? " : duo séparé en deux rendez-vous" : ""})`, async () => { team = await applyToLocal(local, theirs, snapshot.staff, keepTeam) })
       if (ok) await updateLink(link.id, { snapshot: theirs, external_ref: ref })
+      if (ok && placedOverBlocks.has(local.id)) report.warnings.push(`${detail} — déplacé sur ${label} sur un créneau bloqué du site : vérifiez ce blocage`)
       // The platform dropped a masseuse the booking kept: put her column back
       // there at once, so the platform stops offering her slot.
       const keptColumns = team.map((id) => mapping.staffToExternal.get(id)).filter((id): id is string => Boolean(id)).sort()
@@ -710,6 +777,9 @@ async function reconcile(
     const phones = new Set(phoneVariants(booking.customer?.phone))
     return unlinkedLocals().find((l) => {
       if (l.salon_id !== salonId || l.status === "cancelled" || Date.parse(l.start_time) !== Date.parse(booking.start)) return false
+      // A platform absence pairs only with a site block (often the salon's
+      // hand-made copy of it), and a booking never with a block.
+      if (!booking.isOurs && (l.status === "blocked") !== (booking.kind === "block")) return false
       const localPhones = phoneVariants(l.client?.phone)
       if (phones.size && localPhones.length) return localPhones.some((p) => phones.has(p))
       return Date.parse(l.end_time) === Date.parse(booking.end) && l.staffIds.some((id) => booking.staff.includes(mapping.staffToExternal.get(id) || ""))
@@ -727,6 +797,38 @@ async function reconcile(
       })
       // 23505: a concurrent run linked it first, which is just as good.
       if (error && (error as { code?: string }).code !== "23505") report.warnings.push(`${detail} — ${error.message}`)
+    }
+  }
+
+  /**
+   * Inserts an imported booking or block. When the database refuses it only
+   * because of a blocked slot of the site, it is placed anyway through
+   * sync_place_appointment (a cancelled row first, which the guard ignores).
+   */
+  async function insertImported(values: Record<string, unknown>, staffIds: string[], status: "confirmed" | "blocked") {
+    const insert = async (rowStatus: string) => {
+      const { data, error } = await supabase.from("appointments").insert({ ...values, status: rowStatus }).select("id").single()
+      if (error || !data) throw Object.assign(new Error(error?.message || "Rendez-vous non créé"), { code: (error as { code?: string } | null)?.code })
+      return data.id as string
+    }
+    let id: string | null = null
+    try {
+      id = await insert(status)
+      await setAssignments(id, staffIds)
+      return { id, placed: null }
+    } catch (refusal) {
+      if (id) await supabase.from("appointments").delete().eq("id", id)
+      if (!isOverlapRefusal(refusal)) throw refusal
+      const held = await insert("cancelled")
+      try {
+        await setAssignments(held, staffIds)
+        const placed = await placeOverBlocks(held, String(values.start_time), String(values.end_time), staffIds, status)
+        if (!placed) throw refusal
+        return { id: held, placed }
+      } catch (error) {
+        await supabase.from("appointments").delete().eq("id", held)
+        throw error
+      }
     }
   }
 
@@ -766,7 +868,53 @@ async function reconcile(
 
     const staffIds = booking.staff.map((id) => mapping.externalToStaff.get(id)).filter((id): id is string => Boolean(id))
     if (!staffIds.length) {
-      report.warnings.push(`${detail} — colonne ${label} non associée à une masseuse du site : non importé`)
+      // A block on a column the site has no masseuse for (a cabin, a hammam) means nothing here.
+      if (booking.kind !== "block") report.warnings.push(`${detail} — colonne ${label} non associée à une masseuse du site : non importé`)
+      continue
+    }
+
+    if (booking.kind === "block") {
+      if (creates >= MAX_CREATES_PER_RUN) continue
+      creates += 1
+      const title = booking.serviceNames[0] || "Créneau bloqué"
+      // A block inside a booking is the salon's copy of it; one reaching past
+      // a booking (a day off over an appointment) needs the salon's attention.
+      const underneath = [...locals.values()].find((l) => ACTIVE_LOCAL.includes(l.status) &&
+        Date.parse(l.start_time) < Date.parse(booking.end) && Date.parse(l.end_time) > Date.parse(booking.start) &&
+        l.staffIds.some((id) => staffIds.includes(id)) &&
+        (Date.parse(booking.start) < Date.parse(l.start_time) || Date.parse(booking.end) > Date.parse(l.end_time)))
+      let imported = false
+      await attempt("import", `${detail} (bloqué sur ${label})`, async () => {
+        let appointmentId: string
+        try {
+          appointmentId = (await insertImported({
+          salon_id: salonId, client_id: null, staff_id: staffIds[0], service_id: null,
+          start_time: booking.start, end_time: booking.end, amount_paid_cents: 0,
+          client_notes: `${title} — ${label}`.slice(0, 200),
+          internal_notes: `Bloqué sur ${label}`,
+          source: platform,
+        }, staffIds, "blocked")).id
+        } catch (refusal) {
+          // Only without sync_place_appointment: wait for it quietly rather
+          // than repeat a warning every run (blocks were ignored until now).
+          if (isOverlapRefusal(refusal)) return SKIP
+          throw refusal
+        }
+        imported = true
+        try {
+          const { error: linkInsertError } = await supabase.from("appointment_platform_links").insert({
+            appointment_id: appointmentId, platform, external_id: booking.externalId, external_ref: booking.ref, origin: "pulled", snapshot: remoteState(booking),
+          })
+          if (linkInsertError) throw new Error(linkInsertError.message)
+          linkedExternal.add(booking.externalId)
+        } catch (followUp) {
+          await supabase.from("appointments").delete().eq("id", appointmentId)
+          throw followUp
+        }
+      })
+      if (underneath && (imported || !live)) {
+        report.warnings.push(`${detail} — bloqué sur ${label} alors qu'un rendez-vous du site est pris à ${formatInTimeZone(new Date(underneath.start_time), TIMEZONE, "HH:mm")} pour cette masseuse : à vérifier`)
+      }
       continue
     }
     // The database guard would reject it anyway; checking here keeps dry runs honest.
@@ -797,28 +945,23 @@ async function reconcile(
             required_staff_count: staffIds.length || 1,
           }]
         : null
-      const { data: appointment, error } = await supabase
-        .from("appointments")
-        .insert({
-          salon_id: salonId,
-          client_id: clientId,
-          staff_id: staffIds[0],
-          service_id: serviceId,
-          ...(serviceItems ? { service_items: serviceItems } : {}),
-          start_time: booking.start,
-          end_time: booking.end,
-          status: "confirmed",
-          payment_status: "unpaid",
-          payment_method: platform === "treatwell" ? "treatwell" : "on_site",
-          amount_paid_cents: 0,
-          internal_notes: `Réservé sur ${label} : ${booking.serviceNames.join(" + ")} (${booking.priceCents > 0 ? `${(booking.priceCents / 100).toFixed(2)} €` : "prix non communiqué"})${customerNote}`,
-          source: platform,
-        })
-        .select("id")
-        .single()
-      if (error || !appointment) throw new Error(error?.message || "Rendez-vous non créé")
+      const { id: appointmentId, placed } = await insertImported({
+        salon_id: salonId,
+        client_id: clientId,
+        staff_id: staffIds[0],
+        service_id: serviceId,
+        ...(serviceItems ? { service_items: serviceItems } : {}),
+        start_time: booking.start,
+        end_time: booking.end,
+        payment_status: "unpaid",
+        payment_method: platform === "treatwell" ? "treatwell" : "on_site",
+        amount_paid_cents: 0,
+        internal_notes: `Réservé sur ${label} : ${booking.serviceNames.join(" + ")} (${booking.priceCents > 0 ? `${(booking.priceCents / 100).toFixed(2)} €` : "prix non communiqué"})${customerNote}`,
+        source: platform,
+      }, staffIds, "confirmed")
+      if (placed?.blocks) report.warnings.push(`${detail} — réservé sur ${label} sur un créneau bloqué du site : vérifiez ce blocage`)
+      const appointment = { id: appointmentId }
       try {
-        await setAssignments(appointment.id, staffIds)
         const { error: linkInsertError } = await supabase.from("appointment_platform_links").insert({
           appointment_id: appointment.id, platform, external_id: booking.externalId, external_ref: booking.ref, origin: "pulled", snapshot: { ...remoteState(booking), prestation: prestationOf(booking) },
         })
@@ -841,12 +984,18 @@ async function reconcile(
   for (const local of unlinkedLocals()) {
     if (overBudget()) break
     if (local.source === platform || local.status === "cancelled" || local.status === "no_show" || Date.parse(local.end_time) < now) continue
+    const isBlock = local.status === "blocked"
+    // Site blocks from before block sync stay on the site (many copy a Planity
+    // absence); a block spanning several days doesn't fit a platform block.
+    if (isBlock && (Date.parse(local.created_at) < Date.parse(BLOCK_PUSH_SINCE) ||
+      formatInTimeZone(new Date(local.start_time), TIMEZONE, "yyyy-MM-dd") !== formatInTimeZone(new Date(Date.parse(local.end_time) - 60_000), TIMEZONE, "yyyy-MM-dd"))) continue
     const venue = mapping.venueBySalon.get(local.salon_id)
     if (!venue) continue
     const columns = local.staffIds.map((id) => mapping.staffToExternal.get(id))
     const who = local.client ? `${local.client.first_name || ""} ${local.client.last_name || ""}`.trim() : null
     const detail = describe(local.start_time, local.salon_id, local.staffIds, localServiceName(local), who)
     if (!columns.length || columns.some((c) => !c)) {
+      if (isBlock) continue // a block on a masseuse the platform doesn't have blocks nothing there
       const missing = local.staffIds.filter((id) => !mapping.staffToExternal.has(id)).map((id) => mapping.names.staff.get(id) || id)
       for (const name of missing.length ? missing : ["sans masseuse"]) {
         const key = `${mapping.names.salons.get(local.salon_id) || "?"} · ${name}`
@@ -854,11 +1003,17 @@ async function reconcile(
       }
       continue
     }
+    // A site block the platform already covers (often a hand-made copy of its
+    // own absence) would only add a second block there.
+    if (isBlock && [...external.values()].some((b) => b.status === "active" && b.venueId === venue.id &&
+      Date.parse(b.start) <= Date.parse(local.start_time) && Date.parse(b.end) >= Date.parse(local.end_time) &&
+      columns.every((c) => b.staff.includes(c as string)))) continue
+
     if (creates >= MAX_CREATES_PER_RUN) continue
     creates += 1
 
     // Pushed anyway so the slot is blocked and the clash is visible in the platform agenda.
-    const clash = [...external.values()].find((b) => b.status === "active" && b.venueId === venue.id && !linkedExternal.has(b.externalId) &&
+    const clash = !isBlock && [...external.values()].find((b) => b.status === "active" && b.kind !== "block" && b.venueId === venue.id && !linkedExternal.has(b.externalId) &&
       Date.parse(b.start) < Date.parse(local.end_time) && Date.parse(b.end) > Date.parse(local.start_time) &&
       b.staff.some((id) => columns.includes(id)))
     if (clash) report.warnings.push(`${detail} — conflit : chevauche un rendez-vous ${label} de ${formatInTimeZone(new Date(clash.start), TIMEZONE, "HH:mm")} (double réservation à régler à la main)`)
@@ -880,11 +1035,13 @@ async function reconcile(
       // A booking pulled from the other platform may have neither a site service nor a client
       // card; its import note ("Réservé sur Treatwell : <prestation> (<prix>) — client : <nom>") says it all.
       // With both an imported prestation snapshot and a client card, the clean prestation name is enough.
-      title: !local.service && local.internal_notes && (!local.client_id || !local.service_items?.length)
-        ? local.internal_notes.slice(0, 160)
-        : localServiceName(local),
-      priceCents,
-      customer: local.client
+      title: isBlock
+        ? `Bloqué : ${localServiceName(local)}`.slice(0, 160)
+        : !local.service && local.internal_notes && (!local.client_id || !local.service_items?.length)
+          ? local.internal_notes.slice(0, 160)
+          : localServiceName(local),
+      priceCents: isBlock ? 0 : priceCents,
+      customer: isBlock ? null : local.client
         ? { firstName: local.client.first_name || "", lastName: local.client.last_name || "", phone: local.client.phone, email: local.client.email }
         : null,
     }

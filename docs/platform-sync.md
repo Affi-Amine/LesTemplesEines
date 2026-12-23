@@ -28,6 +28,17 @@ Les salons sont appariés aux établissements par leur nom, les masseuses aux co
 
 Quand le nom diffère, l’association se règle dans le back-office (voir plus bas) ou directement dans la table `platform_mappings`. `external_id` à NULL signifie « ne jamais synchroniser cet élément ».
 
+### Absences et créneaux bloqués
+
+Depuis le 23/12/2026, les absences (jours de repos) et créneaux bloqués circulent aussi entre les trois agendas :
+
+- une absence ou un créneau bloqué posé sur Planity (ou sur Treatwell Connect) devient un créneau bloqué sur le site, puis un blocage sur l’autre plateforme. Il appartient à la plateforme d’origine : on le retire ou le déplace là-bas, une modification de la copie sur le site est annulée au passage suivant ;
+- un créneau bloqué sur le site est envoyé sur Planity et Treatwell, sauf ceux créés avant la mise en service (`PLATFORM_SYNC_BLOCKS_SINCE`) — beaucoup étaient des copies faites à la main d’absences Planity — et ceux que la plateforme couvre déjà ;
+- une copie faite à la main sur le site d’une absence Planity (mêmes heures, même masseuse) est reliée à l’absence au lieu d’être dupliquée ;
+- un rendez-vous déplacé sur Planity vers un créneau bloqué à la main sur le site suit Planity, avec un avertissement pour vérifier le blocage. Cela demande la fonction `sync_place_appointment` (migration `2026-12-23_sync_place_appointment.sql`) ; sans elle, l’ancien refus est conservé.
+
+`PLATFORM_SYNC_BLOCKS=off` coupe la circulation des absences et blocages sans redéploiement de code.
+
 ### Limites connues
 
 - Au plus 120 créations (imports + envois) par plateforme et par passage ; un gros historique se rattrape en quelques passages.
@@ -39,15 +50,16 @@ Quand le nom diffère, l’association se règle dans le back-office (voir plus 
 
 1. **Base de données.** Exécuter dans l’ordre, dans le SQL Editor Supabase :
    - `database/migrations/2026-10-30_platform_sync.sql` (liens, associations, sessions, historique des passages) ;
-   - `database/migrations/2026-11-01_platform_sync_admin.sql` (identifiants gérés depuis le back-office).
-   Les deux peuvent être relancées sans risque.
+   - `database/migrations/2026-11-01_platform_sync_admin.sql` (identifiants gérés depuis le back-office) ;
+   - `database/migrations/2026-12-23_sync_place_appointment.sql` (rendez-vous et absences placés par-dessus un créneau bloqué du site).
+   Toutes peuvent être relancées sans risque.
 2. **Variables d’environnement** (voir `.env.example`) :
    - `CRON_SECRET` : jeton attendu par `/api/cron/platform-sync` (`Authorization: Bearer …`) ;
    - `PLATFORM_SYNC_MODE` : `live` pour écrire, toute autre valeur = simulation (rapport seulement). C’est l’interrupteur général ; le back-office ne peut pas le contourner ;
    - `PLATFORM_SYNC_DAYS` : profondeur de la fenêtre en jours (60 par défaut) ;
    - `PLATFORM_SYNC_SECRET` : clé de chiffrement des sessions et identifiants stockés en base (à défaut `JWT_SECRET` est utilisé). La changer rend les sessions illisibles : il faut alors se reconnecter ;
    - `PLANITY_USERNAME` / `PLANITY_PASSWORD` : repli si aucun identifiant n’a été saisi dans le back-office.
-3. **Planification.** Appeler `GET /api/cron/platform-sync` à intervalle régulier avec le jeton. Sur Vercel, déclarer la tâche dans `vercel.json` (`crons`), par exemple toutes les 10 minutes ; la route accepte `?mode=dry-run` pour forcer une simulation et `?platform=planity` pour ne traiter qu’une plateforme. Un passage dure de quelques secondes à quelques minutes (`maxDuration` 300 s).
+3. **Planification.** Appeler `GET /api/cron/platform-sync` à intervalle régulier avec le jeton. `vercel.json` lance aujourd’hui + 2 jours toutes les 3 minutes (`?days=3`, là où naissent les doubles réservations) et la fenêtre complète deux fois par heure. La route accepte aussi `?mode=dry-run` pour forcer une simulation et `?platform=planity` pour ne traiter qu’une plateforme. Un passage s’arrête de lui-même après 240 s (la suite au passage suivant) ; un passage coupé par Vercel (`maxDuration` 300 s) est clos au bout de 6 minutes et ne bloque plus les suivants. Le rapport donne la durée de chaque étape (`timings`).
 4. **Première exécution.** Laisser le déploiement en simulation, lancer un passage depuis le back-office, lire le rapport (associations, avertissements, actions prévues), corriger les associations, puis passer `PLATFORM_SYNC_MODE=live`.
 
 ### Connexion aux plateformes

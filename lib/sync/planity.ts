@@ -79,6 +79,38 @@ function pushId(now = Date.now()) {
   return time + random
 }
 
+/** An absence, or an event with neither a service nor a client that the salon (not this sync) created. */
+function isSalonBlock(vevent: Vevent) {
+  if (vevent.cby === PLANITY_AUTHOR) return false
+  return Boolean(vevent.abs) || (!vevent.se && (!vevent.cu || Boolean(vevent.cu.d)))
+}
+
+/** Longest absence carried over: beyond that the event is most likely not what it seems. */
+const MAX_BLOCK_MINUTES = 14 * 24 * 60
+
+function blockFrom(venueId: string, id: string, vevent: Vevent): ExternalBooking | null {
+  if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(vevent.s || "")) return null
+  if (!Number.isFinite(vevent.d) || vevent.d <= 0 || vevent.d > MAX_BLOCK_MINUTES) return null
+  const start = parisToIso(vevent.s)
+  const columns = vevent.ca.split(",").filter(Boolean)
+  return {
+    externalId: id,
+    venueId,
+    start,
+    end: new Date(Date.parse(start) + vevent.d * 60_000).toISOString(),
+    status: vevent.dat ? "cancelled" : "active",
+    staff: [...new Set(columns)].sort(),
+    serviceIds: [],
+    serviceNames: [vevent.t?.trim() || (vevent.abs ? "Absence" : "Créneau bloqué")],
+    priceCents: 0,
+    customer: null,
+    isOurs: false,
+    kind: "block",
+    updatedAt: vevent.uat || vevent.cat || 0,
+    ref: { businessId: venueId, customerId: null, vevents: [{ id, calendars: columns }] },
+  }
+}
+
 function shardUrl(shard: string) {
   return `https://planity-production-${shard}.europe-west1.firebasedatabase.app`
 }
@@ -310,7 +342,7 @@ export function createPlanityAdapter(supabase: ReturnType<typeof createAdminClie
       const kept = new Map<string, [number, number]>()
       for (const { column, vevents } of listed) {
         for (const [vid, vevent] of Object.entries(vevents)) {
-          if (!vevent || vevent.abs || !vevent.ca) continue
+          if (!vevent || !vevent.ca) continue
           const score: [number, number] = [vevent.uat || vevent.cat || 0, vevent.ca.split(",").includes(column) ? 1 : 0]
           const best = kept.get(vid)
           if (best && (best[0] > score[0] || (best[0] === score[0] && best[1] >= score[1]))) continue
@@ -319,15 +351,21 @@ export function createPlanityAdapter(supabase: ReturnType<typeof createAdminClie
         }
       }
       const sequences = new Map<string, { id: string; vevent: Vevent }[]>()
+      const blocks: ExternalBooking[] = []
       for (const [id, vevent] of byId) {
-        // Blocks with neither a service nor a customer are not bookings —
-        // except ours: a pushed booking may carry only a title, and hiding it
-        // here would break pending-link adoption and duplicate detection.
-        if (!vevent.se && (!vevent.cu || vevent.cu.d) && vevent.cby !== PLANITY_AUTHOR) continue
+        // Absences (days off) and slots the salon blocked: not bookings, but
+        // time the masseuse can't be sold. Each event stands alone.
+        if (isSalonBlock(vevent)) {
+          const block = blockFrom(venue.id, id, vevent)
+          if (block) blocks.push(block)
+          continue
+        }
+        // Ours stay bookings even with only a title: hiding them would break
+        // pending-link adoption and duplicate detection.
         const key = vevent.sq || id
         sequences.set(key, [...(sequences.get(key) || []), { id, vevent }])
       }
-      return [...sequences.values()].map((entries) => toBooking(venue.id, entries, biz))
+      return [...[...sequences.values()].map((entries) => toBooking(venue.id, entries, biz)), ...blocks]
     },
 
     async getBooking(rawRef) {
@@ -338,6 +376,7 @@ export function createPlanityAdapter(supabase: ReturnType<typeof createAdminClie
         const found = await readVevent(biz, id, calendars)
         if (found) entries.push({ id, vevent: found.vevent })
       }
+      if (entries.length === 1 && isSalonBlock(entries[0].vevent)) return blockFrom(ref.businessId, entries[0].id, entries[0].vevent)
       return entries.length ? toBooking(ref.businessId, entries, biz) : null
     },
 

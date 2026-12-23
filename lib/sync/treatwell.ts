@@ -127,11 +127,37 @@ function fromAppointment(venueId: string, a: TwAppointment): ExternalBooking {
 /** Our blocks, grouped by tag: a booking with two masseuses is one block per column. */
 function fromBlocks(venueId: string, blocks: TwBlock[]): ExternalBooking[] {
   const byTag = new Map<string, TwBlock[]>()
+  const salonBlocks: ExternalBooking[] = []
   for (const block of blocks) {
+    if (!block.employeeId || block.availabilityRuleTypeCode !== "D") continue
     const tag = block.name?.match(TAG)?.[1]
-    if (tag && block.employeeId && block.availabilityRuleTypeCode === "D") byTag.set(tag, [...(byTag.get(tag) || []), block])
+    if (tag) byTag.set(tag, [...(byTag.get(tag) || []), block])
+    else {
+      // A slot the salon blocked in Connect (break, day off): the masseuse
+      // can't be sold then, on the site either.
+      const day = block.itemDate || block.dateFrom
+      const from = block.itemTimeFrom || block.timeFrom
+      const to = block.itemTimeTo || block.timeTo
+      if (!day || !from || !to || to <= from) continue
+      salonBlocks.push({
+        externalId: `b${block.id}`,
+        venueId,
+        start: parisToIso(day, from),
+        end: parisToIso(day, to),
+        status: "active",
+        staff: [String(block.employeeId)],
+        serviceIds: [],
+        serviceNames: [block.name?.trim() || "Créneau bloqué"],
+        priceCents: 0,
+        customer: null,
+        isOurs: false,
+        kind: "block",
+        updatedAt: Date.parse(block.updated || "") || 0,
+        ref: { kind: "block", venueId, name: block.name || "", day, blocks: [{ id: String(block.id), employeeId: String(block.employeeId) }] } satisfies Ref,
+      })
+    }
   }
-  return [...byTag].map(([tag, group]) => {
+  return [...[...byTag].map(([tag, group]): ExternalBooking => {
     const day = group[0].itemDate || group[0].dateFrom
     const starts = group.map((b) => parisToIso(b.itemDate || b.dateFrom, b.itemTimeFrom || b.timeFrom)).sort()
     const ends = group.map((b) => parisToIso(b.itemDate || b.dateFrom, b.itemTimeTo || b.timeTo)).sort()
@@ -151,7 +177,7 @@ function fromBlocks(venueId: string, blocks: TwBlock[]): ExternalBooking[] {
       updatedAt: Math.max(...group.map((b) => Date.parse(b.updated || "") || 0)),
       ref: { kind: "block", venueId, name, day, blocks: group.map((b) => ({ id: String(b.id), employeeId: String(b.employeeId) })) } satisfies Ref,
     }
-  })
+  }), ...salonBlocks]
 }
 
 function blockName(input: PushBookingInput) {

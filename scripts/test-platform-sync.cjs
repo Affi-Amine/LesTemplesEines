@@ -8,6 +8,9 @@ const vm = require("node:vm")
 const ts = require("typescript")
 
 const root = path.resolve(__dirname, "..")
+// Site blocks created from now on travel to the platforms; older ones stay on the site.
+const BLOCKS_SINCE = new Date(Date.now() - 60_000).toISOString()
+process.env.PLATFORM_SYNC_BLOCKS_SINCE = BLOCKS_SINCE
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`
 const DAY = 86_400_000
 // Tomorrow 10:00 Paris (09:00Z in winter), so every booking is inside the window and in the future.
@@ -22,7 +25,10 @@ const SERVICE = id(4)
 
 let tables
 let sequence = 1000
-const ACTIVE = ["confirmed", "pending", "in_progress"]
+/** What the database guard counts, blocked slots included (as in production). */
+const ACTIVE = ["confirmed", "pending", "in_progress", "blocked"]
+/** Set to false to run as if the 2026-12-23 migration (sync_place_appointment) was not applied. */
+let placeFunctionInstalled = true
 
 function resetDb() {
   tables = {
@@ -161,7 +167,30 @@ function from(table) {
   return query
 }
 
-const db = { from }
+/** Mirrors database/migrations/2026-12-23_sync_place_appointment.sql. */
+async function rpc(name, args) {
+  if (name !== "sync_place_appointment" || !placeFunctionInstalled) {
+    return { data: null, error: { code: "PGRST202", message: `Could not find the function public.${name}` } }
+  }
+  const { p_appointment_id: appointmentId, p_start: start, p_end: end, p_staff_ids: staffIds, p_status: status } = args
+  const row = tables.appointments.find((a) => a.id === appointmentId)
+  if (!row) return { data: null, error: { code: "P0002", message: "Rendez-vous introuvable." } }
+  const others = tables.appointments.filter((a) => a.id !== appointmentId && ACTIVE.includes(a.status) &&
+    Date.parse(a.start_time) < Date.parse(end) && Date.parse(a.end_time) > Date.parse(start) && [...staffOf(a)].some((s) => staffIds.includes(s)))
+  const blocks = others.filter((a) => a.status === "blocked").length
+  const bookings = others.length - blocks
+  if (status === "confirmed" && bookings > 0) return { data: null, error: { code: "23P01", message: "Cette masseuse n’est plus disponible sur tout le créneau." } }
+  Object.assign(row, { start_time: start, end_time: end, staff_id: staffIds[0], status, updated_at: now() })
+  tables.appointment_assignments = tables.appointment_assignments.filter((a) => a.appointment_id !== appointmentId || staffIds.includes(a.staff_id))
+  for (const staffId of staffIds) {
+    if (!tables.appointment_assignments.some((a) => a.appointment_id === appointmentId && a.staff_id === staffId)) {
+      tables.appointment_assignments.push({ appointment_id: appointmentId, staff_id: staffId })
+    }
+  }
+  return { data: { blocks, bookings }, error: null }
+}
+
+const db = { from, rpc }
 
 // ---- in-memory platform ------------------------------------------------------
 
@@ -218,6 +247,15 @@ function createPlatform(platform, columns) {
       Object.assign(b, { start, end: new Date(Date.parse(start) + duration).toISOString(), ...(column ? { staff: [column] } : {}), updatedAt: Date.now() })
     },
     cancel(externalId) { Object.assign(bookings.get(externalId), { status: "cancelled", updatedAt: Date.now() }) },
+    /** An absence or a slot the salon blocks on the platform. */
+    block(start, column, minutes = 60, title = "Repos") {
+      const externalId = `${platform}-block-${++counter}`
+      bookings.set(externalId, {
+        externalId, venueId: venue.id, start, end: new Date(Date.parse(start) + minutes * 60_000).toISOString(), status: "active",
+        staff: [column], serviceIds: [], serviceNames: [title], priceCents: 0, customer: null, isOurs: false, kind: "block", updatedAt: Date.now(),
+      })
+      return externalId
+    },
     retitle(externalId, serviceId, name) { Object.assign(bookings.get(externalId), { serviceIds: [serviceId], serviceNames: [name] }) },
     active: () => [...bookings.values()].filter((b) => b.status === "active"),
     find: (start) => [...bookings.values()].find((b) => Date.parse(b.start) === Date.parse(start)),
@@ -694,6 +732,150 @@ async function main() {
   assert.equal(tables.platform_sync_runs.find((r) => r.id === id(9998)).status, "failed")
   assert.ok(report.platforms.planity.timings && "platform_read" in report.platforms.planity.timings, "steps are timed")
   console.log("PASS: a killed run is closed and the next one goes ahead")
+
+  // ---- absences and blocked slots ----------------------------------------------
+
+  const siteBlock = (start, staffId, minutes, note, createdAt = now()) => {
+    const row = {
+      id: id(sequence++), salon_id: SALON, client_id: null, staff_id: staffId, service_id: null, service_items: null,
+      start_time: start, end_time: new Date(Date.parse(start) + minutes * 60_000).toISOString(), status: "blocked", source: "site",
+      client_notes: note, internal_notes: null, created_at: createdAt, updated_at: createdAt,
+    }
+    tables.appointments.push(row)
+    tables.appointment_assignments.push({ appointment_id: row.id, staff_id: staffId })
+    return row
+  }
+  const blocksOf = (platform) => platform.outside.active().filter((b) => b.serviceIds.length === 0 && !b.customer)
+
+  // A day off set on Planity (Nuad, 23/12): the site kept selling the masseuse
+  // and pushed the booking onto Planity over the absence.
+  fresh()
+  const dayOff = planity.outside.block(at(0, 5), "p-alice", 9 * 60, "Repos")
+  report = await sync()
+  const mirrored = local(at(0, 5))
+  assert.equal(mirrored?.status, "blocked", "the absence reaches the site as a blocked slot")
+  assert.deepEqual([...staffOf(mirrored)], [ALICE])
+  assert.match(mirrored.client_notes, /Repos/)
+  assert.equal(blocksOf(treatwell).length, 1, "and Treatwell gets a block too")
+  assert.deepEqual(blocksOf(treatwell)[0].staff, ["t-alice"])
+  assert.equal(blocksOf(planity).length, 1, "nothing is pushed back to Planity")
+  report = await sync()
+  assert.deepEqual(counts(report, "planity"), {})
+  assert.deepEqual(counts(report, "treatwell"), {})
+  console.log("PASS: a Planity absence blocks the masseuse on the site and on Treatwell, once")
+
+  // The salon removes the blocked copy on the site: Planity still has the absence.
+  mirrored.status = "cancelled"
+  mirrored.updated_at = now()
+  await sync()
+  assert.equal(local(at(0, 5)).status, "blocked", "the platform's absence is put back")
+  console.log("PASS: a platform absence can't be removed from the site copy (remove it on the platform)")
+
+  planity.outside.cancel(dayOff)
+  await sync()
+  assert.equal(local(at(0, 5)).status, "cancelled", "removed on Planity: freed on the site")
+  assert.equal(blocksOf(treatwell).length, 0, "and on Treatwell")
+  console.log("PASS: an absence removed on Planity frees the masseuse everywhere")
+
+  // The salon's own copy of the Planity absence (bloc "บล็อกจาก Planity"): paired, not doubled.
+  fresh()
+  const copy = siteBlock(at(1, 6), BEA, 120, "บล็อกจาก Planity", new Date(Date.parse(BLOCKS_SINCE) - DAY).toISOString())
+  planity.outside.block(at(1, 6), "p-bea", 120, "Pause")
+  report = await sync()
+  assert.ok(report.platforms.planity.actions.some((a) => a.kind === "match"), "the hand-made copy is paired with the absence")
+  assert.equal(tables.appointments.filter((a) => a.status === "blocked").length, 1, "no second block on the site")
+  assert.equal(copy.status, "blocked")
+  assert.equal(blocksOf(planity).length, 1, "no second block on Planity")
+  console.log("PASS: a hand-made copy of a Planity absence is paired with it, not duplicated")
+
+  // Site blocks: new ones reach both platforms; those from before block sync stay on the site.
+  fresh()
+  siteBlock(at(0, 7), ALICE, 30, "Créneau bloqué depuis le calendrier", new Date(Date.parse(BLOCKS_SINCE) - DAY).toISOString())
+  const fresh_ = siteBlock(at(3, 7), BEA, 60, "Repos — Bea")
+  report = await sync()
+  assert.equal(blocksOf(planity).length, 1, "only the new block goes to Planity")
+  assert.equal(blocksOf(planity)[0].start, fresh_.start_time)
+  assert.deepEqual(blocksOf(planity)[0].staff, ["p-bea"])
+  assert.match(blocksOf(planity)[0].serviceNames[0], /^Bloqué : Repos/)
+  assert.equal(blocksOf(treatwell).length, 1, "and to Treatwell")
+  report = await sync()
+  assert.deepEqual(counts(report, "planity"), {})
+  assert.deepEqual(counts(report, "treatwell"), {})
+  console.log("PASS: a site block reaches Planity and Treatwell; older hand-made blocks stay on the site")
+
+  // A booking moved on Planity onto a slot the salon also blocked by hand on
+  // the site (Nuad, 23/12): it was refused and the site kept the old time.
+  fresh()
+  const movedOver = planity.outside.book(at(0, 8), "p-alice", { name: "Lea Move", phone: "+33666666666", email: null })
+  await sync()
+  siteBlock(at(3, 8), ALICE, 60, "Créneau bloqué depuis le calendrier", new Date(Date.parse(BLOCKS_SINCE) - DAY).toISOString())
+  planity.outside.move(movedOver, at(3, 8))
+  report = await sync()
+  const followed = tables.appointments.find((a) => a.source === "planity" && a.status === "confirmed")
+  assert.equal(followed.start_time, at(3, 8), "the site follows Planity's new time")
+  assert.ok(report.platforms.planity.warnings.some((w) => /sur un créneau bloqué du site/.test(w)), "and tells the salon to check its block")
+  assert.ok(!report.platforms.planity.warnings.some((w) => /double réservation/.test(w)))
+  console.log("PASS: a booking moved on Planity onto a site block is followed, with a warning")
+
+  // Without the migration: the old refusal, nothing breaks.
+  placeFunctionInstalled = false
+  planity.outside.move(movedOver, at(0, 8))
+  await sync()
+  siteBlock(at(5, 8), ALICE, 60, "Bloqué", new Date(Date.parse(BLOCKS_SINCE) - DAY).toISOString())
+  planity.outside.move(movedOver, at(5, 8))
+  report = await sync()
+  assert.equal(followed.start_time, at(0, 8), "kept where it was")
+  assert.ok(report.platforms.planity.warnings.some((w) => /double réservation/.test(w)))
+  placeFunctionInstalled = true
+  console.log("PASS: without sync_place_appointment, the former refusal and warning")
+
+  // A real booking in the way still refuses the move.
+  fresh()
+  const blocked = planity.outside.book(at(0, 9), "p-bea", { name: "Real Clash", phone: "+33677777777", email: null })
+  await sync()
+  bookOnSite(at(4, 9), BEA, { first_name: "Site", last_name: "Client", phone: "0688888888", email: null })
+  await sync()
+  planity.outside.move(blocked, at(4, 9))
+  report = await sync()
+  assert.equal(tables.appointments.find((a) => a.source === "planity").start_time, at(0, 9), "never over another client")
+  assert.ok(report.platforms.planity.warnings.some((w) => /double réservation/.test(w)))
+  console.log("PASS: a move onto another client's booking is still refused")
+
+  // An absence set on Planity over a booking already taken on the site: copied, with a warning.
+  fresh()
+  bookOnSite(at(2, 10), ALICE, { first_name: "Already", last_name: "Booked", phone: "0699999999", email: null })
+  await sync()
+  planity.outside.block(at(0, 10), "p-alice", 8 * 60, "Absence")
+  report = await sync()
+  assert.equal(tables.appointments.filter((a) => a.status === "blocked").length, 1, "the absence still blocks the rest of the day")
+  assert.ok(report.platforms.planity.warnings.some((w) => /alors qu'un rendez-vous du site est pris/.test(w)))
+  console.log("PASS: an absence over a booking already taken is copied and flagged")
+
+  // The salon's Treatwell block copying a site booking: kept quietly, no alarm.
+  fresh()
+  bookOnSite(at(2, 11), BEA, { first_name: "Copy", last_name: "Inside", phone: "0612121212", email: null })
+  await sync()
+  treatwell.outside.block(at(2, 11), "t-bea", 60, "Cliente Planity")
+  report = await sync()
+  assert.ok(!report.platforms.treatwell.warnings.some((w) => /rendez-vous du site est pris/.test(w)), "a copy inside the booking is not flagged")
+  assert.equal(tables.appointments.filter((a) => a.status === "blocked").length, 1)
+  console.log("PASS: a platform block copying a site booking is mirrored without a warning")
+
+  // Before the migration runs: such a block waits silently, run after run.
+  fresh()
+  placeFunctionInstalled = false
+  bookOnSite(at(2, 12), BEA, { first_name: "No", last_name: "Function", phone: "0613131313", email: null })
+  await sync()
+  planity.outside.block(at(0, 12), "p-bea", 8 * 60, "Absence")
+  for (let i = 0; i < 2; i++) {
+    report = await sync()
+    assert.deepEqual(report.platforms.planity.warnings, [], "no warning repeated every run")
+  }
+  assert.equal(tables.appointments.filter((a) => a.status === "blocked").length, 0)
+  placeFunctionInstalled = true
+  report = await sync()
+  assert.equal(tables.appointments.filter((a) => a.status === "blocked").length, 1, "copied once the function exists")
+  console.log("PASS: without the migration a refused absence waits quietly, then goes through")
 
   // Run lock.
   tables.platform_sync_runs.push({ id: id(9999), mode: "live", status: "running", started_at: now() })

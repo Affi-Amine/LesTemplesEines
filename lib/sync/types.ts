@@ -27,6 +27,12 @@ export interface BookingState {
    * undid that restore: the engine then follows it instead of looping.
    */
   restored?: string[]
+  /**
+   * Time the masseuse is unavailable (day off, absence, blocked slot), not a
+   * booking. Kept on the snapshot so a block that disappeared from the
+   * platform is still known to have been one.
+   */
+  block?: boolean
 }
 
 export interface ExternalCustomer {
@@ -45,6 +51,8 @@ export interface ExternalBooking extends BookingState {
   customer: ExternalCustomer | null
   /** Created by this sync job rather than by a client or the salon. */
   isOurs: boolean
+  /** "block": an absence or blocked slot the salon set on the platform; it reaches the site as a blocked slot. */
+  kind?: "booking" | "block"
   updatedAt: number
   /** Whatever the adapter needs to write this booking back. */
   ref: Record<string, unknown>

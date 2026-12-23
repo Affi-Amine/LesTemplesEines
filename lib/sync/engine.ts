@@ -178,6 +178,24 @@ export function samePrestation(a: BookingState["prestation"] | null | undefined,
   return [...a.ids].sort().join() === [...b.ids].sort().join() && a.price === b.price
 }
 
+/** JSON with object keys sorted: Postgres hands jsonb back in its own key order. */
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`
+  if (value && typeof value === "object") {
+    return `{${Object.keys(value).filter((key) => (value as Record<string, unknown>)[key] !== undefined).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson((value as Record<string, unknown>)[key])}`).join(",")}}`
+  }
+  return JSON.stringify(value) ?? "null"
+}
+
+/**
+ * Same stored value. Comparing plain JSON.stringify output made every linked
+ * booking's ref look changed (jsonb reorders keys), so each run rewrote every
+ * link of its window: about 65 database writes for one day, 900 for 60 days.
+ */
+export function sameJson(a: unknown, b: unknown) {
+  return canonicalJson(a) === canonicalJson(b)
+}
+
 function stateOf(booking: BookingState): BookingState {
   return { start: iso(booking.start), end: iso(booking.end), status: booking.status, staff: [...booking.staff].sort() }
 }
@@ -692,7 +710,7 @@ async function reconcile(
     }
 
     if (!mineChanged && !theirsChanged) {
-      if (remote && JSON.stringify(remote.ref) !== JSON.stringify(link.external_ref)) await updateLink(link.id, { external_ref: remote.ref })
+      if (remote && !sameJson(remote.ref, link.external_ref)) await updateLink(link.id, { external_ref: remote.ref })
       continue
     }
     if (sameState(mine, theirs)) {

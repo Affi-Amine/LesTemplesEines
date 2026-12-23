@@ -87,6 +87,17 @@ function withEmbeds(table, row, columns) {
   }
 }
 
+/** jsonb returns object keys shorter first, then alphabetically, not in the order written. */
+function asJsonb(value) {
+  if (Array.isArray(value)) return value.map(asJsonb)
+  if (!value || typeof value !== "object") return value
+  const keys = Object.keys(value).filter((k) => value[k] !== undefined).sort((a, b) => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0))
+  return Object.fromEntries(keys.map((k) => [k, asJsonb(value[k])]))
+}
+const JSONB_COLUMNS = { appointment_platform_links: ["external_ref", "snapshot"] }
+/** Link writes, to check that a run with nothing to do writes nothing. */
+let linkWrites = 0
+
 /** PostgREST truncates every response to 1000 rows; the engine must paginate. */
 const SERVER_MAX_ROWS = 1000
 
@@ -135,6 +146,8 @@ function from(table) {
         if (table === "appointments") tables.appointment_platform_links = tables.appointment_platform_links.filter((l) => !rows.some((r) => r.id === l.appointment_id))
       }
     }
+    if (table === "appointment_platform_links" && operation !== "select" && operation !== "delete") linkWrites += rows.length
+    for (const row of rows) for (const column of JSONB_COLUMNS[table] || []) if (row[column]) row[column] = asJsonb(row[column])
     const page = slice ? rows.slice(slice[0], slice[1] + 1) : rows
     const data = page.slice(0, Math.min(limit, SERVER_MAX_ROWS)).map((row) => withEmbeds(table, structuredClone(row), columns))
     if (mode === "single") return data.length === 1 ? { data: data[0], error: null } : { data: null, error: { message: `${data.length} rows` } }
@@ -203,7 +216,9 @@ function createPlatform(platform, columns) {
   }
   const bookings = new Map()
   let counter = 0
-  const view = (b) => structuredClone({ ...b, ref: { id: b.externalId } })
+  // Two keys in an order jsonb rewrites ("id" comes back first), like the real refs.
+  const refOf = (externalId) => ({ venueId: venue.id, id: externalId })
+  const view = (b) => structuredClone({ ...b, ref: refOf(b.externalId) })
   const adapter = {
     platform,
     async listVenues() { return [structuredClone(venue)] },
@@ -212,7 +227,7 @@ function createPlatform(platform, columns) {
     },
     async getBooking(ref) { return bookings.has(ref.id) ? view(bookings.get(ref.id)) : null },
     newBookingId: () => `${platform}-ours-${++counter}`,
-    pendingRef: (input) => ({ id: input.externalId }),
+    pendingRef: (input) => refOf(input.externalId),
     async createBooking(input) {
       bookings.set(input.externalId, {
         externalId: input.externalId, venueId: input.venueId, start: input.start,
@@ -222,11 +237,11 @@ function createPlatform(platform, columns) {
         customer: input.customer ? { name: `${input.customer.firstName} ${input.customer.lastName}`.trim(), phone: input.customer.phone, email: input.customer.email } : null,
         isOurs: true, updatedAt: Date.now(),
       })
-      return { id: input.externalId }
+      return refOf(input.externalId)
     },
     async updateBooking(ref, next) {
       Object.assign(bookings.get(ref.id), { start: next.start, end: next.end, staff: [...next.staff].sort(), updatedAt: Date.now() })
-      return { id: ref.id }
+      return refOf(ref.id)
     },
     async cancelBooking(ref) { Object.assign(bookings.get(ref.id), { status: "cancelled", updatedAt: Date.now() }) },
   }
@@ -361,6 +376,11 @@ async function main() {
   report = await sync()
   assert.deepEqual(counts(report, "planity"), {})
   assert.deepEqual(counts(report, "treatwell"), {})
+  // The run above may remember once what the platform sells on the pushed booking; after that, nothing.
+  linkWrites = 0
+  report = await sync()
+  assert.deepEqual(counts(report, "planity"), {})
+  assert.equal(linkWrites, 0, "nothing rewritten: jsonb's own key order is not a change")
   console.log("PASS: second run is a no-op (the job's own writes never bounce back)")
 
   const fromPlanity = planity.outside.book(at(2), "p-bea", { name: "Lea Martin", phone: "+33698765432", email: null })
